@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$NodeName,
 
-    [string]$RecordDir = '.\hardware\outputs\records\firmware\2026-10-07_six_node_star_rollout'
+    [string]$RecordDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'outputs\records\firmware\2026-10-07_six_node_star_rollout')
 )
 
 $ErrorActionPreference = 'Stop'
