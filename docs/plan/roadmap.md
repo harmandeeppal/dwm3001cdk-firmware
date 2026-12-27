@@ -1,0 +1,77 @@
+# Roadmap & Defect Register
+
+This document is the living backlog for `dwm3001cdk-firmware`. Defects found outside an active PR scope must be recorded here rather than fixed silently in passing. All items must align with the [Product North Star](../PRODUCT_NORTH_STAR.md).
+
+**Status labels:** `Open` · `In Progress` · `Blocked` · `Done`
+
+---
+
+## 1. Active Defects & Hygiene Backlog (Phase 4 — Immediate Priority)
+
+| ID | Priority | Status | Area | Summary & Reference |
+|---|---|---|---|---|
+| `D-01` | P0 | Open | `uwb` | **Controlee recovery counter bug:** In `comp971_uwb_official_fira.c` (lines 557–589), `g_fira_valid_sequence`, `g_fira_cb_valid_streak`, and `g_fira_last_valid_cookie` are updated only inside `if (g_comp971_uwb_role == COMP971_UWB_CONTROLLER)`. Controlees running v6.7 treat restored ranging as failure and lock into a 30 s `COMP971_REC_HOLD` (`0xED`). Audit: `docs/05_AUDIT_UWB_NODE_ASYMMETRY_AND_ROOT_CAUSES.md`. |
+| `D-02` | P0 | Open | `firmware` / `imu` | **Task priority tie & 100 kHz I2C:** `uwb_task`, `imu_task`, and `status_task` all run at FreeRTOS priority `2U` in `main.c`, and `comp971_icm20948.c:168` still configures TWIM1 at `NRF_TWIM_FREQ_100K` (~2.0 ms bus time). Elevate `uwb_task` above `imu_task` and move I2C to 400 kHz (`NRF_TWIM_FREQ_400K`). |
+| `D-03` | P1 | Open | `uwb` | **Slot duration margin:** `COMP971_CONFIG_SLOT_DURATION_RSTU` in `comp971_config_shared.h:11` is `2400U` (2.0 ms). Evaluate widening to `3600U` (3.0 ms) to add +1.0 ms delayed-TX turnaround margin against `HPDWARN` / `status = 32`. |
+| `D-04` | P1 | Open | `firmware` / `uwb` | **Pelvis hard-reset cascade:** In `main.c` (`supervisor_task`, lines 298–320), Pelvis skips soft MAC recovery and escalates directly to `NVIC_SystemReset()` after a 2 s stall, triggering a ~10 s blackout that expires all 5 Controlee watchdogs simultaneously. Add soft MAC restart attempt before resetting. |
+| `D-05` | P1 | Open | `hardware` | **Firmware version skew across boards:** Physical nodes run mixed builds (Nodes 0, 3, 4, 5 on 9 Oct build; Node 2 on 10 Oct v6.7; Node 1 on 11 Oct Step 17). After fixing `D-01`–`D-04`, flash a single unified binary across all 6 boards using `--sectorerase` and run a fresh 30-min soak. |
+| `D-06` | P1 | Open | `tools` | **Hardcoded stale `hardware\` paths:** `tools/build_unified_motion_node.ps1` and `tools/flash_motion_node.ps1` still reference the old `hardware\` subdirectory and hardcoded local OneDrive user paths. Fix under `E-06`. |
+| `D-07` | P2 | Open | `chore` | **Untracked local workspace clutter:** `tools/firmware_dumps/` (~1.18 GB), `_build_explicit_mesh_20260927/`, `_build_mesh_preamble_fix_20260928/`, `scripts/`, `tools/*.obj`, `tools/test_c_retention_frame*`, `HANDOVER_INSTRUCTIONS_UWB_FIRA.md`, and 18 zero-byte files in `tools/` need `.gitignore` updates and explicit user cleanup decisions. |
+| `D-08` | P2 | Open | `docs` / `config` | **Spec drift against v1 implementation:** `docs/00_HARDWARE_SYSTEM_GUIDE.md`, `docs/02_WIRE_PROTOCOL_AND_TELEMETRY_SPEC.md`, and `config/ble_uwb_telemetry_v1.json` still reference legacy 3-sample / 74-byte IMU batches and sequential 15-pair mesh scheduling instead of the active 6-sample (max 9 / 206-byte) star v1 firmware. Also verify whether `comp971_node_status` / gateway MTU enforcement (`BLE_REQUIRED_ATT_MTU`) matches `COMP971_REQUIRED_ATT_MTU = 209U`. |
+
+---
+
+## 2. Scheduled Scalability & Industry-Practice Enhancements (Phases 4–5)
+
+These seven enhancements were approved for the roadmap to harden reliability, prevent silent regressions, and keep the project scalable as node counts, kits, or downstream consumers grow.
+
+### `E-01` — Host-Compilable Pure C Core + ASan/UBSan CI (`c-host-tests`)
+- **Status:** Planned (Phase 4/5)
+- **What problem it solves:** Right now, pure logic (CRC32, Controlee recovery state machine, two-phase retained/frozen snapshot commit, star-range packet packing, FICR table lookup) is interleaved with Nordic/Qorvo HAL calls, so it can only be verified after compiling with the proprietary SDK and flashing physical boards.
+- **What we will build:** Extract hardware-independent C modules with clean interfaces, compile them on standard `gcc` in GitHub Actions with `-Wall -Wextra -Werror -fsanitize=address,undefined`, and run deterministic unit tests covering edge cases and failure transitions.
+- **Why it matters for scaling:** A fast host-side state-machine test catches bugs like `D-01` (Controlee recovery counter bug) in seconds on every PR before touching real hardware.
+
+### `E-02` — Cross-Language C↔Python Wire-Protocol ABI Contract Tests
+- **Status:** Planned (Phase 5)
+- **What problem it solves:** Binary packet definitions are currently maintained separately in the wearable header (`comp971_telemetry_protocol.h`), gateway header, JSON config (`ble_uwb_telemetry_v1.json`), and Python decoders (`decode_gateway_capture.py`, `ble_telemetry_protocol.py`). A single misaligned byte or renamed field silently corrupts downstream data.
+- **What we will build:** A CI contract test suite that verifies exact struct sizes, field offsets, message type IDs, and golden-frame encode/decode round-trips across C, gateway, and Python parsers.
+- **Why it matters for scaling:** Lets us evolve safely to protocol v2 (e.g., clock-sync epochs, version fields, extra sensors) without breaking historical v1 captures or introducing silent decoding bugs.
+
+### `E-03` — Automated CI Flash-Safety Static Guard (`safety-guards`)
+- **Status:** Planned (Phase 4)
+- **What problem it solves:** One accidental `--chiperase` flag or unguarded flash-write call in a script or firmware PR can permanently destroy a board's factory antenna delay and crystal trim calibration.
+- **What we will build:** A fast CI check that scans executable scripts (`.ps1`, `.py`, `.jlink`) and firmware sources (`.c`, `.h`) and fails any PR that introduces `--chiperase` or unapproved NVMC/flash erase calls outside protected docs/comments.
+- **Why it matters for scaling:** Enforces the project's #1 safety rule automatically for every future contributor or AI agent, without relying on human memory.
+
+### `E-04` — Firmware Version / Git-SHA Telemetry & SHA-256 Release Manifests
+- **Status:** Planned (Phase 5)
+- **What problem it solves:** During the Oct-16 audit, three different firmware builds were running simultaneously across the six boards (`D-05`), making debugging noisy and error-prone because boards did not self-report their exact build version.
+- **What we will build:** Embed build semver / short Git SHA in node diagnostic or status telemetry, generate a `release_manifest.json` per verified build (`git_sha`, `hex_sha256`, `config_hash`, SDK version, HIL soak link), and warn in the live viewer when any connected node runs a mismatched version or config hash.
+- **Why it matters for scaling:** Guarantees fleet uniformity and full data provenance — every recorded capture archive traces back unambiguously to the exact firmware running on every node.
+
+### `E-05` — Data-Driven Multi-Kit Node Registry
+- **Status:** Planned (Phase 5)
+- **What problem it solves:** Board FICR device IDs, short addresses, BLE names, and restart jitters are currently duplicated between `config/device_registry.json` and the C array in `comp971_config_shared.h`. Swapping a spare board or provisioning a second wearable kit requires risky manual edits in multiple places.
+- **What we will build:** Make `config/device_registry.json` the single source of truth with a Python generator/validator script (checked in CI) that guarantees the C identity table matches the registry exactly.
+- **Why it matters for scaling:** Makes replacing damaged hardware, tracking multiple kits, or scaling beyond six nodes predictable and drift-free.
+
+### `E-06` — Portable Build/Flash Scripts & Environment Preflight Check
+- **Status:** Planned (Phase 4)
+- **What problem it solves:** Current PowerShell build/flash scripts hardcode machine-specific paths (`C:\Users\harma\OneDrive...\hardware\...`) and fixed SDK paths, which breaks on any new workstation or after repo reorganization (`D-06`).
+- **What we will build:** Replace hardcoded paths with `$PSScriptRoot`-relative paths and environment variables (e.g., `COMP971_QORVO_SDK_DIR`), plus add `tools/check_environment.ps1` to verify required tools (`cmake`, `arm-none-eabi-gcc`, `nrfjprog`, `python`, `pytest`, `cppcheck`) before building or flashing.
+- **Why it matters for scaling:** Any developer, supervisor, examiner, or fresh machine can clone the repo, run the preflight check, build, and safely flash without manual script patching.
+
+### `E-07` — Compact Committed Replay Fixture (`< 500 KB`) & Pre-Commit Large-File Guard
+- **Status:** Planned (Phase 4/5)
+- **What problem it solves:** Full raw captures are tens or hundreds of megabytes, so CI cannot run real end-to-end decoder → Step 28B alignment tests today. Conversely, large local dumps (like the 1.18 GB `tools/firmware_dumps/` folder) risk being committed accidentally and breaking GitHub pushes.
+- **What we will build:** Commit a trimmed, deterministic `< 500 KB` binary capture fixture under `tests/fixtures/` exercising IMU batches, UWB star ranges, sequence gaps, and a Pelvis reboot boundary for offline CI replay tests. Pair it with a pre-commit hook rejecting files larger than 5 MB.
+- **Why it matters for scaling:** Catches real pipeline regressions on every PR without external downloads, while keeping Git history lean and fast to clone.
+
+---
+
+## 3. Future Platform Milestones (Phase 6 — Backlog)
+
+- **Cross-device clock synchronization (Phase B protocol target):** Populate `sync_epoch`, `offset_us`, `drift_ppb`, and `uncertainty_us` rather than fixed `sync_epoch = 0`.
+- **Protocol v2 evolution (ADR required):** Versioned extensions for richer link diagnostics, higher UWB cadence, or optional hybrid/mesh ranging modes without breaking v1 replay tools.
+- **Offline CI benchmark tracking:** Track decoder and Step 28B alignment throughput/memory against the committed replay fixture once CI is active.
+- **Tag-driven firmware release archives:** Automated GitHub Release creation with attached SHA-256 `release_manifest.json` metadata when `dev` is promoted to `main`.

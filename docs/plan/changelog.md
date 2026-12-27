@@ -1,0 +1,45 @@
+# Changelog
+
+All notable changes to `dwm3001cdk-firmware` are recorded in this file.  
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with Conventional Commit alignment.
+
+## [Unreleased]
+
+### Added
+- Repository governance foundation on `plan`: `AGENTS.md`, `CONTRIBUTING.md`, `docs/PRODUCT_NORTH_STAR.md`, `docs/BRANCH_PROTECTION_SETUP.md`, `docs/plan/{roadmap,changelog}.md`, `docs/standards/*.md`, and initial ADRs (`0001`–`0004`).
+
+### Planned (see [roadmap.md](roadmap.md))
+- CI/CD workflows, GitHub Rulesets (`plan`, `dev`, `main`), Python/C linting & static analysis configs, and flash-safety static guard.
+- Fixes for Oct-16 firmware audit defects (`D-01`–`D-05`) and portable build/flash scripts (`D-06` / `E-06`).
+- Enhancements `E-01` through `E-07` across host C unit tests, protocol contract tests, version manifests, registry parity, and replay fixture.
+
+---
+
+## [Phase 3 Baseline] — 2026-10-19
+
+### Verified Hardware & Dataset Milestones
+- **Repository extracted & standardized** as standalone `dwm3001cdk-firmware` (`b39eb52`–`179c737`); removed proprietary `official_docs/` from git tracking and documented official SDK/toolchain links in `README.md`.
+- **Portable pipeline test runner paths** (`b48cbef`) across standalone and parent workspace roots.
+- **3-node stationary live demo (19 Oct 2026):** Head, Pelvis, and Left Wrist streamed 726 samples per node over 12.07 s at **60.16 Hz** with 0 sequence gaps and 0.0% packet loss (`outputs/records/live_demo/three_node_stationary_raw_20261019_104721.bin`).
+- **Step 28B offline causal 60 Hz alignment validated:** `step28b_causal_60hz_aligned_mode_b.jsonl` (107,999 frames, 0.0 ppm cumulative drift, explicit Pelvis reboot cache invalidation).
+- **30-minute 6-node star soak captured (`2026-10-12_101320`):** 640,924 IMU samples (~60.1 Hz), 8,871 UWB blocks; Head 99.53% valid, Right Ankle 96.00% valid; isolated multi-second recovery bugs on degraded limb links (16 Oct 2026 audit, `docs/05`–`06`).
+- **Verified firmware artifacts recorded:**
+  - Wearable node (`Debug_UNIFIED_star`, 11 Oct 2026, 849,561 bytes, SHA-256 `FB584C95BF4A3A8A629B6B5305C594D86BC91B2047DF444AECFA83284B29AAA4`).
+  - Wearable node stable backup (`_A40`, 10 Oct 2026, 843,666 bytes, SHA-256 `A138E19CC49D8E4D22139496C084264382EECCC691C7702463A7CA51DD8AA0E0`).
+  - Gateway dongle (`gateway_dfu_v8`, 8 Oct 2026, 146,069 bytes, streaming framed binary v1 `0xC9 0x71`).
+
+---
+
+## [Phase 2 Baseline] — 2026-10-07
+
+### Added & Verified
+- Migrated production wearable firmware to **Qorvo QM33 SDK 1.1.1 + FreeRTOS + Nordic SoftDevice S113** with `comp971_qflash_ram_guard.c` protecting factory Sectors 126–127.
+- Unified FICR auto-discovery (`comp971_node_identity.c`) supporting all 6 registered DWM3001CDK boards from a single compiled binary.
+- Verified 2-node FiRa DS-TWR baseline (100% steady-state at 5 Hz), fixtured repeatability (SD 2.28–2.77 cm at 100 cm), linear distance calibration (30–150 cm, residual SD 1.17 cm), yaw tolerance (0°–90°), on-body walking (>99.3% delivery, 2.63 cm inlier SD), and >15 s gateway unplug/reconnect resilience.
+
+---
+
+## [Phase 1 Prototype] — 2026-09-29
+
+### Added (Archived in `firmware/archive/`)
+- Initial custom Zephyr DW3000 sequential 15-pair mesh prototype and framed binary transport protocol v1 (`0xC9 0x71`) with explicit loss counters (`docs/00`, `docs/02`).
