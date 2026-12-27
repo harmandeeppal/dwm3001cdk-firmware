@@ -1,0 +1,90 @@
+# Core CI checks for Python tooling, pure-C host unit tests (ASan/UBSan),
+# C static analysis, protocol ABI contract tests, and flash-safety guards.
+name: Baseline CI
+
+on:
+  pull_request:
+    branches: [plan, dev, main]
+  push:
+    branches: [plan, dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: baseline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python-quality:
+    name: Python Quality & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python QA tools
+        run: python -m pip install --upgrade pip ruff mypy pytest pytest-cov
+
+      - name: Ruff lint
+        run: ruff check tests tools/ci
+
+      - name: Ruff format check
+        run: ruff format --check tests tools/ci
+
+      - name: mypy
+        run: mypy tests tools/ci
+
+      - name: Validate hardware configuration
+        run: python tools/validation/validate_config.py
+
+      - name: Run Python contract, guard, and Step 28B pipeline tests
+        run: pytest tests tools/test_step28b_pipeline.py --cov=tools/ci --cov-report=term-missing -v
+
+  c-host-and-static:
+    name: C Static Analysis & Host ASan Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cppcheck
+
+      - name: Run cppcheck on safety-critical and host-testable C files
+        run: |
+          cppcheck --enable=warning,performance,portability --error-exitcode=1 \
+            --inline-suppr --suppress=missingIncludeSystem --suppress=missingInclude \
+            firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_qflash_ram_guard.c \
+            tests/c_unit/test_protocol_and_guard.c
+
+      - name: Compile and run host C unit tests with ASan and UBSan
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Itests/c_unit/stubs \
+            -Ifirmware/qorvo_qm33_motion_node/include \
+            -Ifirmware/qorvo_qm33_motion_node/official_sdk_project/Common/include \
+            tests/c_unit/test_protocol_and_guard.c \
+            firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_qflash_ram_guard.c \
+            -o /tmp/test_protocol_and_guard
+          /tmp/test_protocol_and_guard
+
+  safety-guards:
+    name: Flash Safety Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run static flash-safety guard
+        run: python tools/ci/check_flash_safety.py

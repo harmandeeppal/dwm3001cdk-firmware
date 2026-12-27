@@ -1,0 +1,37 @@
+# Enforce the three-branch promotion model:
+#   docs/* -> plan
+#   feat|fix|refactor|chore|test|ci|docs|dependabot/* or plan -> dev
+#   dev -> main
+name: Branch Protection Validator
+
+on:
+  pull_request:
+    branches: [plan, dev, main]
+
+permissions: {}
+
+jobs:
+  validate-promotion-path:
+    name: Validate Branch Promotion Path
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check source branch
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          case "$BASE" in
+            plan) allowed='^docs/.+' ;;
+            dev) allowed='^(feat|fix|refactor|chore|test|ci|docs|dependabot)/.+|^plan$' ;;
+            main) allowed='^dev$' ;;
+            *)
+              echo "::error::Unsupported base branch: $BASE"
+              exit 1
+              ;;
+          esac
+          if [[ "$HEAD" =~ $allowed ]]; then
+            echo "$HEAD -> $BASE is allowed"
+          else
+            echo "::error::$HEAD -> $BASE is not allowed. Source branch must match $allowed"
+            exit 1
+          fi
