@@ -1,0 +1,27 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-json
+      - id: check-added-large-files
+        args: ["--maxkb=5120"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.11.0
+    hooks:
+      - id: ruff
+        files: ^(tests|tools/ci)/
+      - id: ruff-format
+        args: ["--check"]
+        files: ^(tests|tools/ci)/
+
+  - repo: local
+    hooks:
+      - id: flash-safety-guard
+        name: COMP971 Flash Safety Guard
+        entry: python tools/ci/check_flash_safety.py
+        language: system
+        pass_filenames: false
