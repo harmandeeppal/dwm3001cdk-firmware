@@ -18,6 +18,7 @@ This document is the living backlog for `dwm3001cdk-firmware`. Defects found out
 | `D-06` | P1 | Open | `tools` | **Hardcoded stale `hardware\` paths:** `tools/build_unified_motion_node.ps1` and `tools/flash_motion_node.ps1` still reference the old `hardware\` subdirectory and hardcoded local OneDrive user paths. Fix under `E-06`. |
 | `D-07` | P2 | Open | `chore` | **Untracked local workspace clutter:** `tools/firmware_dumps/` (~1.18 GB), `_build_explicit_mesh_20260927/`, `_build_mesh_preamble_fix_20260928/`, `scripts/`, `tools/*.obj`, `tools/test_c_retention_frame*`, `HANDOVER_INSTRUCTIONS_UWB_FIRA.md`, and 18 zero-byte files in `tools/` need `.gitignore` updates and explicit user cleanup decisions. |
 | `D-08` | P2 | Open | `docs` / `config` | **Spec drift against v1 implementation:** `docs/00_HARDWARE_SYSTEM_GUIDE.md`, `docs/02_WIRE_PROTOCOL_AND_TELEMETRY_SPEC.md`, and `config/ble_uwb_telemetry_v1.json` still reference legacy 3-sample / 74-byte IMU batches and sequential 15-pair mesh scheduling instead of the active 6-sample (max 9 / 206-byte) star v1 firmware. Also verify whether `comp971_node_status` / gateway MTU enforcement (`BLE_REQUIRED_ATT_MTU`) matches `COMP971_REQUIRED_ATT_MTU = 209U`. |
+| `D-09` | P2 | Open | `gateway` | **Stale include directory in gateway CMakeLists:** `firmware/nrf52840_dongle_motion_gateway/CMakeLists.txt:11` references `../dwm3001cdk_motion_node/src` (old pre-migration path); `ble_telemetry_protocol.h` currently resides only under `firmware/archive/dwm3001cdk_legacy_proto/src/`. Consolidate shared protocol header location before next gateway rebuild. |
 
 ---
 
@@ -26,19 +27,19 @@ This document is the living backlog for `dwm3001cdk-firmware`. Defects found out
 These seven enhancements were approved for the roadmap to harden reliability, prevent silent regressions, and keep the project scalable as node counts, kits, or downstream consumers grow.
 
 ### `E-01` — Host-Compilable Pure C Core + ASan/UBSan CI (`c-host-tests`)
-- **Status:** Planned (Phase 4/5)
+- **Status:** In Progress (foundation added in `tests/c_unit/` + `baseline-ci.yml`; extraction of recovery state machine and snapshot commit pending)
 - **What problem it solves:** Right now, pure logic (CRC32, Controlee recovery state machine, two-phase retained/frozen snapshot commit, star-range packet packing, FICR table lookup) is interleaved with Nordic/Qorvo HAL calls, so it can only be verified after compiling with the proprietary SDK and flashing physical boards.
 - **What we will build:** Extract hardware-independent C modules with clean interfaces, compile them on standard `gcc` in GitHub Actions with `-Wall -Wextra -Werror -fsanitize=address,undefined`, and run deterministic unit tests covering edge cases and failure transitions.
 - **Why it matters for scaling:** A fast host-side state-machine test catches bugs like `D-01` (Controlee recovery counter bug) in seconds on every PR before touching real hardware.
 
 ### `E-02` — Cross-Language C↔Python Wire-Protocol ABI Contract Tests
-- **Status:** Planned (Phase 5)
+- **Status:** In Progress (`tests/test_protocol_contract.py` added; extend as shared gateway header `D-09` is consolidated)
 - **What problem it solves:** Binary packet definitions are currently maintained separately in the wearable header (`comp971_telemetry_protocol.h`), gateway header, JSON config (`ble_uwb_telemetry_v1.json`), and Python decoders (`decode_gateway_capture.py`, `ble_telemetry_protocol.py`). A single misaligned byte or renamed field silently corrupts downstream data.
 - **What we will build:** A CI contract test suite that verifies exact struct sizes, field offsets, message type IDs, and golden-frame encode/decode round-trips across C, gateway, and Python parsers.
 - **Why it matters for scaling:** Lets us evolve safely to protocol v2 (e.g., clock-sync epochs, version fields, extra sensors) without breaking historical v1 captures or introducing silent decoding bugs.
 
 ### `E-03` — Automated CI Flash-Safety Static Guard (`safety-guards`)
-- **Status:** Planned (Phase 4)
+- **Status:** Done (`tools/ci/check_flash_safety.py`, `tests/test_flash_safety_guard.py`, `.pre-commit-config.yaml`, and `Flash Safety Guard` CI job)
 - **What problem it solves:** One accidental `--chiperase` flag or unguarded flash-write call in a script or firmware PR can permanently destroy a board's factory antenna delay and crystal trim calibration.
 - **What we will build:** A fast CI check that scans executable scripts (`.ps1`, `.py`, `.jlink`) and firmware sources (`.c`, `.h`) and fails any PR that introduces `--chiperase` or unapproved NVMC/flash erase calls outside protected docs/comments.
 - **Why it matters for scaling:** Enforces the project's #1 safety rule automatically for every future contributor or AI agent, without relying on human memory.
