@@ -15,22 +15,13 @@ if str(REPO_ROOT / "tools") not in sys.path:
 
 import decode_gateway_capture as decoder  # noqa: E402
 
-WEARABLE_HEADER = (
-    REPO_ROOT / "firmware/qorvo_qm33_motion_node/include/comp971_telemetry_protocol.h"
-)
-GATEWAY_HEADER = (
-    REPO_ROOT / "firmware/archive/dwm3001cdk_legacy_proto/src/ble_telemetry_protocol.h"
-)
+WEARABLE_HEADER = REPO_ROOT / "firmware/qorvo_qm33_motion_node/include/comp971_telemetry_protocol.h"
+GATEWAY_HEADER = REPO_ROOT / "firmware/archive/dwm3001cdk_legacy_proto/src/ble_telemetry_protocol.h"
 
 
 def _extract_sizeof_asserts(text: str, macro_name: str) -> dict[str, int]:
-    defines = {
-        name: int(value)
-        for name, value in re.findall(r"#define\s+(\w+)\s+(\d+)U?\b", text)
-    }
-    pattern = re.compile(
-        rf"{macro_name}\s*\(\s*sizeof\s*\(\s*struct\s+(\w+)\s*\)\s*==\s*(\w+)\s*,"
-    )
+    defines = {name: int(value) for name, value in re.findall(r"#define\s+(\w+)\s+(\d+)U?\b", text)}
+    pattern = re.compile(rf"{macro_name}\s*\(\s*sizeof\s*\(\s*struct\s+(\w+)\s*\)\s*==\s*(\w+)\s*,")
     resolved: dict[str, int] = {}
     for name, token in pattern.findall(text):
         stripped = token.rstrip("U")
