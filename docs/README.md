@@ -1,6 +1,21 @@
 # Hardware Documentation Index
 
-This directory contains the authoritative technical documentation, empirical audit reports, calibration models, and handover guides for the COMP971 wearable hardware subsystem.
+This directory contains the authoritative technical documentation, governance standards, ADRs, empirical audit reports, calibration models, and handover guides for the COMP971 wearable hardware subsystem.
+
+---
+
+## 0. Governance, Product North Star, Planning & ADRs
+
+Start here for product direction, branching rules, engineering standards, and architecture decisions:
+
+- **[AGENTS.md](../AGENTS.md)** — Mandatory agent onboarding entrypoint, flash safety rules, and Definition of Done.
+- **[CONTRIBUTING.md](../CONTRIBUTING.md)** — 3-branch workflow (`plan`, `dev`, `main`), Conventional Commits, and PR checklist.
+- **[Product North Star](PRODUCT_NORTH_STAR.md)** — Top-priority product objective, scope, non-goals, and strategic direction.
+- **[Branch Protection & Rulesets](BRANCH_PROTECTION_SETUP.md)** — GitHub Ruleset design and promotion paths for `plan`, `dev`, and `main`.
+- **[Roadmap & Defect Register](plan/roadmap.md)** — Open audit defects (`D-01`–`D-08`) and scheduled enhancements (`E-01`–`E-07`).
+- **[Changelog](plan/changelog.md)** — Verified firmware, gateway, protocol, and dataset milestones.
+- **Standards:** [Agent Workflow](standards/agent-workflow.md) · [Design Principles](standards/design-principles.md) · [Engineering Standards](standards/engineering-standards.md) · [Operations & Security](standards/operations-security.md) · [Testing Standards](standards/testing.md)
+- **[Architecture Decision Records (`adr/`)](adr/README.md)** — Accepted ADRs (`0001`–`0004`) and template.
 
 ---
 
