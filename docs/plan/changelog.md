@@ -6,7 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with Co
 ## [Unreleased]
 
 ### Added
-- Repository governance foundation on `plan`: `AGENTS.md`, `CONTRIBUTING.md`, `docs/PRODUCT_NORTH_STAR.md`, `docs/BRANCH_PROTECTION_SETUP.md`, `docs/plan/{roadmap,changelog}.md`, `docs/standards/*.md`, and initial ADRs (`0001`–`0004`).
+- Repository governance foundation on `plan` (PR #1, synced to `dev` via PR #2): `AGENTS.md`, `CONTRIBUTING.md`, `docs/PRODUCT_NORTH_STAR.md`, `docs/BRANCH_PROTECTION_SETUP.md`, `docs/plan/{roadmap,changelog}.md`, `docs/standards/*.md`, and initial ADRs (`0001`–`0004`).
+- Embedded CI/CD workflows (`.github/workflows/`): `branch-protection-validator.yml`, `pr-title-validator.yml`, `baseline-ci.yml`, `security-gate.yml`, `codeql.yml`, and `weekly-audit.yml`.
+- GitHub Ruleset definitions (`.github/rulesets/{plan,dev,main}.json`) prepared for activation after CI checks are verified green.
+- Tooling & quality configs: `pyproject.toml`, `.clang-format`, `.pre-commit-config.yaml` (5 MB large-file guard + flash-safety hook).
+- Automated checks & tests: static flash-safety guard (`tools/ci/check_flash_safety.py`, `tests/test_flash_safety_guard.py`, `E-03`), C↔Python wire-protocol ABI contract tests (`tests/test_protocol_contract.py`, `E-02`), and host-compiled C11 unit test harness with ASan/UBSan (`tests/c_unit/`, `E-01` foundation).
 
 ### Planned (see [roadmap.md](roadmap.md))
 - CI/CD workflows, GitHub Rulesets (`plan`, `dev`, `main`), Python/C linting & static analysis configs, and flash-safety static guard.

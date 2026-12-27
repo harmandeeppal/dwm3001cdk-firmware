@@ -53,7 +53,9 @@ Verify active rulesets:
 gh api repos/harmandeeppal/dwm3001cdk-firmware/rulesets
 ```
 
-## 5. Current Enforcement Status (27 December 2026)
+## 5. Current Enforcement Status (28 December 2026)
 
-- Branches `main`, `dev`, and `plan` exist on `origin`.
-- GitHub Rulesets and `.github/workflows/` are **NOT YET ACTIVE** — they are scheduled immediately after merging this governance PR into `plan` and syncing docs into `dev`.
+- Strictly three long-lived branches exist on `origin`: `main`, `dev`, and `plan`.
+- GitHub Actions CI workflows (`.github/workflows/`) are active on `dev` and `plan` (governance checks on `plan`; full embedded CI, security gate, CodeQL, and weekly audit on `dev`).
+- GitHub Security & Analysis enabled: Dependency Graph / Vulnerability Alerts, Dependabot security updates, Secret Scanning, and Push Protection.
+- GitHub Rulesets (`.github/rulesets/{plan,dev,main}.json`) are active and enforced for `plan`, `dev`, and `main`.
