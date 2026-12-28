@@ -5,7 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with Co
 
 ## [Unreleased]
 
+### Fixed
+- **Controlee recovery counter lockout (`D-01`):** Extracted pure C11 state machine into `comp971_uwb_recovery.{h,c}` and updated `comp971_uwb_official_fira.c` so both Controller and Controlee roles advance callback progress counters on every ranging report (HIL 6-node soak verification pending under `D-05`).
+
 ### Added
+- Host-compiled C11 regression tests (`tests/c_unit/test_uwb_recovery.c`, 7/7 suites) wired into `baseline-ci.yml` with `cppcheck`, `-Wundef`, ASan, and UBSan (`E-01`).
 - Repository governance foundation on `plan` (PR #1, synced to `dev` via PR #2): `AGENTS.md`, `CONTRIBUTING.md`, `docs/PRODUCT_NORTH_STAR.md`, `docs/BRANCH_PROTECTION_SETUP.md`, `docs/plan/{roadmap,changelog}.md`, `docs/standards/*.md`, and initial ADRs (`0001`–`0004`).
 - Embedded CI/CD workflows (`.github/workflows/`): `branch-protection-validator.yml`, `pr-title-validator.yml`, `baseline-ci.yml`, `security-gate.yml`, `codeql.yml`, and `weekly-audit.yml`.
 - GitHub Ruleset definitions (`.github/rulesets/{plan,dev,main}.json`) prepared for activation after CI checks are verified green.

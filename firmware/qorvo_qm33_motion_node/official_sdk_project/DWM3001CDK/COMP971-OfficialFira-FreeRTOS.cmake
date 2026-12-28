@@ -174,6 +174,7 @@ endif()
 
 add_library(comp971_official_fira STATIC
   ${PROJECT_COMMON}/src/comp971_uwb_official_fira.c
+  ${PROJECT_COMMON}/src/comp971_uwb_recovery.c
 )
 target_include_directories(comp971_official_fira PUBLIC
   ${PROJECT_COMMON}/include
@@ -183,6 +184,7 @@ set_source_files_properties(
   ${PROJECT_COMMON}/src/main.c
   ${PROJECT_COMMON}/src/hooks.c
   ${PROJECT_COMMON}/src/comp971_uwb_official_fira.c
+  ${PROJECT_COMMON}/src/comp971_uwb_recovery.c
   ${PROJECT_COMMON}/src/comp971_node_identity.c
   PROPERTIES COMPILE_OPTIONS "-Wundef"
 )
