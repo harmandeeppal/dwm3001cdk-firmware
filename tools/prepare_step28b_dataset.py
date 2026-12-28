@@ -401,7 +401,12 @@ def build_step28b_aligned_dataset(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="COMP971 Step 28B Dataset Pipeline")
     parser.add_argument("--capture", type=str, required=True, help="Path to raw gateway binary capture")
-    parser.add_argument("--output_dir", type=str, default="hardware/outputs/records/validation_step28b", help="Output directory")
+    parser.add_argument(
+        "--output_dir",
+        type=str,
+        default=str(Path(__file__).resolve().parents[1] / "outputs/records/validation_step28b"),
+        help="Output directory",
+    )
     parser.add_argument("--mode", type=str, default="mode_b", choices=["mode_b"], help="Alignment mode")
     parser.add_argument("--full", action="store_true", help="Generate full session")
     args = parser.parse_args()

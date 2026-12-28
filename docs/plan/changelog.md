@@ -11,6 +11,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with Co
 - GitHub Ruleset definitions (`.github/rulesets/{plan,dev,main}.json`) prepared for activation after CI checks are verified green.
 - Tooling & quality configs: `pyproject.toml`, `.clang-format`, `.pre-commit-config.yaml` (5 MB large-file guard + flash-safety hook).
 - Automated checks & tests: static flash-safety guard (`tools/ci/check_flash_safety.py`, `tests/test_flash_safety_guard.py`, `E-03`), C↔Python wire-protocol ABI contract tests (`tests/test_protocol_contract.py`, `E-02`), and host-compiled C11 unit test harness with ASan/UBSan (`tests/c_unit/`, `E-01` foundation).
+- Portable operational tooling (`D-06`, `E-06`): `$PSScriptRoot`-relative paths, `COMP971_QORVO_SDK_DIR` env var, and dynamic `Get-Command` lookup across `build_unified_motion_node.ps1`, `build_motion_node.ps1`, `flash_motion_node.ps1`, `live_six_node_viewer.ps1`, `prepare_step28b_dataset.py`, and `tools/README.md`, plus `tools/check_environment.ps1` and `tests/test_portable_scripts.py`.
+- Repository hygiene (`D-07` partial): expanded `.gitignore` to exclude `_build*/`, `tools/firmware_dumps/`, and `*.obj`/`*.o`/`*.d` without deleting any local files.
 
 ### Planned (see [roadmap.md](roadmap.md))
 - CI/CD workflows, GitHub Rulesets (`plan`, `dev`, `main`), Python/C linting & static analysis configs, and flash-safety static guard.

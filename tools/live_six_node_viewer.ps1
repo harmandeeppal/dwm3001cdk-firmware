@@ -7,7 +7,7 @@ param(
     [int]$KnownDistanceCm = 0,
     [ValidateRange(5, 300)]
     [int]$CaptureDurationSeconds = 45,
-    [string]$CaptureOutputDirectory = '.\hardware\outputs\records\calibration\2026-09-28_pelvis_left_wrist_txrf_fix'
+    [string]$CaptureOutputDirectory = (Join-Path (Split-Path -Parent $PSScriptRoot) 'outputs\records\calibration\2026-09-28_pelvis_left_wrist_txrf_fix')
 )
 
 $ErrorActionPreference = 'Stop'

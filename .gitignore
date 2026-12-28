@@ -14,12 +14,17 @@ official_docs/
 # (Full raw .bin telemetry captures are permanently tracked under outputs/records/acquisition/)
 outputs/records/acquisition/*_decoded/imu.ndjson
 outputs/records/validation_step28*/*.jsonl
+tools/firmware_dumps/
 
 # Build & Compilation Artifacts
 .pio/
 build/
+_build*/
 CMakeFiles/
 CMakeCache.txt
+*.obj
+*.o
+*.d
 *.ninja
 *.ninja_deps
 *.ninja_log
