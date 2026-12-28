@@ -33,6 +33,7 @@
 #include "comp971_uwb_two_node.h"
 #include "comp971_config_shared.h"
 #include "comp971_node_identity.h"
+#include "comp971_uwb_recovery.h"
 
 #define COMP971_UWB_PAIR_INDEX 0U
 #define COMP971_UWB_SESSION_ID COMP971_CONFIG_SESSION_ID
@@ -161,34 +162,33 @@ volatile uint32_t g_fira_stop_at_block = 0xFFFFFFFF;
 volatile int32_t g_fira_lifetime_min_lead = 0x7FFFFFFF;
 volatile int32_t g_fira_last_interval_min_lead = 0x7FFFFFFF;
 
-/* Recovery state machine (Version 6.7) - owned exclusively by uwb_task */
-enum comp971_rec_state {
-    COMP971_REC_IDLE = 0,
-    COMP971_REC_COOLDOWN,
-    COMP971_REC_BACKOFF,
-    COMP971_REC_HOLD
+/* Recovery state machine (Version 6.7+) - owned exclusively by uwb_task */
+static struct comp971_uwb_recovery_ctx m_rec_ctx = {
+    .state = COMP971_REC_IDLE,
+    .session_cookie = COMP971_REC_INITIAL_COOKIE,
 };
+static struct comp971_uwb_cb_progress m_cb_progress;
 
-#define COMP971_REC_COOLDOWN_MS  5000U
-#define COMP971_REC_BACKOFF_MS   2000U
-#define COMP971_REC_HOLD_MS      30000U
-#define COMP971_REC_MAX_ATTEMPTS 3U
-
-static enum comp971_rec_state m_rec_state = COMP971_REC_IDLE;
-static TickType_t m_rec_timer_tick = 0;
-static TickType_t m_rec_start_tick = 0;
-static uint8_t    m_rec_attempts = 0;
-static uint32_t   m_rec_start_seq = 0;
-static uint8_t    m_rec_consecutive_valid = 0;
-static uint32_t   m_rec_session_cookie = 100U;
-static uint32_t   m_rec_last_consumed_valid_seq = 0;
-
-/* Callback Progress Shared Variables (written by fira_notification_cb, read by uwb_task) */
+/* Mirrored volatile globals preserved for J-Link inspection and stall snapshots */
 volatile uint32_t g_fira_cb_sequence = 0U;
 volatile uint32_t g_fira_valid_sequence = 0U;
 volatile uint32_t g_fira_cb_valid_streak = 0U;
 volatile uint32_t g_fira_last_cb_cookie = 0U;
 volatile uint32_t g_fira_last_valid_cookie = 0U;
+
+static void sync_cb_progress_globals(void)
+{
+    g_fira_cb_sequence = m_cb_progress.cb_sequence;
+    g_fira_valid_sequence = m_cb_progress.valid_sequence;
+    g_fira_cb_valid_streak = m_cb_progress.cb_valid_streak;
+    g_fira_last_cb_cookie = m_cb_progress.last_cb_cookie;
+    g_fira_last_valid_cookie = m_cb_progress.last_valid_cookie;
+}
+
+static uint32_t ticks_to_ms_u32(TickType_t ticks)
+{
+    return (uint32_t)(((uint64_t)ticks * 33000ULL) / 32768ULL);
+}
 
 /* Passive FiRa Progress Instrumentation (Task B) */
 volatile uint32_t g_dw3000_irq_count = 0U;
@@ -364,8 +364,6 @@ static void fira_notification_cb(enum fira_helper_cb_type type,
 
     /* Valid ranging report: update coordinator/controlee last callback tick */
     g_fira_last_cb_tick = xTaskGetTickCount();
-    g_fira_cb_sequence++;
-    g_fira_last_cb_cookie = m_rec_session_cookie;
     g_fira_cb_last_irq_count = g_dw3000_irq_count;
     g_fira_cb_last_tx_count = g_dw3000_tx_count;
 
@@ -561,32 +559,28 @@ static void fira_notification_cb(enum fira_helper_cb_type type,
             }
         }
 
-    comp971_ble_pilot_record_uwb_result(any_valid);
-    m_star_ranges_pending = true;
-    if (any_valid)
-    {
-        g_fira_valid_sequence++;
-        g_fira_cb_valid_streak++;
-        g_fira_last_valid_cookie = m_rec_session_cookie;
-        nrf_gpio_pin_toggle(NRF_GPIO_PIN_MAP(0, 22));
+        comp971_ble_pilot_record_uwb_result(any_valid);
+        m_star_ranges_pending = true;
+        comp971_uwb_recovery_on_ranging_cb(&m_cb_progress, m_rec_ctx.session_cookie, any_valid);
+        sync_cb_progress_globals();
+        if (any_valid)
+        {
+            nrf_gpio_pin_toggle(NRF_GPIO_PIN_MAP(0, 22));
+        }
     }
     else
     {
-        if (results->n_measurements > 0 &&
-            results->measurements[0].status == QUWBS_FBS_STATUS_RANGING_SUCCESS)
+        /* Controlee role: evaluate ranging validity so recovery counters advance (D-01 fix). */
+        const bool round_valid =
+            (results->n_measurements > 0) &&
+            (results->measurements[0].status == QUWBS_FBS_STATUS_RANGING_SUCCESS);
+        comp971_uwb_recovery_on_ranging_cb(&m_cb_progress, m_rec_ctx.session_cookie, round_valid);
+        sync_cb_progress_globals();
+        if (round_valid)
         {
-            g_fira_valid_sequence++;
-            g_fira_cb_valid_streak++;
-            g_fira_last_valid_cookie = m_rec_session_cookie;
             nrf_gpio_pin_toggle(NRF_GPIO_PIN_MAP(0, 22));
         }
-        else
-        {
-            /* Explicit invalid round or timeout: immediately break callback success streak */
-            g_fira_cb_valid_streak = 0U;
-        }
     }
-}
 }
 #endif
 
@@ -701,11 +695,7 @@ void comp971_uwb_two_node_start(void)
     }
 
     m_session_state = QUWBS_FBS_SESSION_STATE_ACTIVE;
-    m_rec_session_cookie++;
-    m_rec_state = COMP971_REC_IDLE;
-    m_rec_attempts = 0;
-    m_rec_consecutive_valid = 0;
-    m_rec_last_consumed_valid_seq = g_fira_valid_sequence;
+    comp971_uwb_recovery_on_session_started(&m_rec_ctx, &m_cb_progress);
     g_fira_session_start_tick = xTaskGetTickCount();
     g_fira_last_cb_tick = g_fira_session_start_tick;
     comp971_ble_pilot_set_uwb_started(true);
@@ -907,15 +897,13 @@ void comp971_uwb_two_node_publish_pending_event(void)
     if (m_prepared && (m_session_state == QUWBS_FBS_SESSION_STATE_IDLE))
     {
         /* Auto-startup ONLY when not in recovery BACKOFF or HOLD */
-        if (m_rec_state == COMP971_REC_IDLE)
+        if (m_rec_ctx.state == COMP971_REC_IDLE)
         {
             enum qerr res = fira_helper_start_session(&m_fira_ctx, m_session_handle);
             if (res == QERR_SUCCESS)
             {
                 m_session_state = QUWBS_FBS_SESSION_STATE_ACTIVE;
-                m_rec_session_cookie++;
-                m_rec_consecutive_valid = 0;
-                m_rec_last_consumed_valid_seq = g_fira_valid_sequence;
+                comp971_uwb_recovery_on_session_started(&m_rec_ctx, &m_cb_progress);
                 g_fira_last_cb_tick = xTaskGetTickCount();
                 comp971_ble_pilot_set_uwb_started(true);
             }
@@ -924,165 +912,24 @@ void comp971_uwb_two_node_publish_pending_event(void)
 
     if ((g_comp971_uwb_role != COMP971_UWB_CONTROLLER) && m_prepared)
     {
-        TickType_t now = xTaskGetTickCount();
-        uint32_t cb_seq = g_fira_cb_sequence;
-        uint32_t val_seq = g_fira_valid_sequence;
-        uint32_t cb_streak = g_fira_cb_valid_streak;
-        uint32_t cb_cookie = g_fira_last_cb_cookie;
-        uint32_t val_cookie = g_fira_last_valid_cookie;
-        uint32_t last_cb = g_fira_last_cb_tick;
+        const uint32_t now_ms = ticks_to_ms_u32(xTaskGetTickCount());
+        const uint32_t last_cb_ms = ticks_to_ms_u32(g_fira_last_cb_tick);
+        const bool session_active = (m_session_state == QUWBS_FBS_SESSION_STATE_ACTIVE);
 
-        switch (m_rec_state)
+        enum comp971_rec_action action = comp971_uwb_recovery_step(
+            &m_rec_ctx, &m_cb_progress, session_active, now_ms, last_cb_ms,
+            g_comp971_restart_jitter_ms);
+
+        if (action == COMP971_REC_ACTION_STAGE2_RESTART)
         {
-            case COMP971_REC_IDLE:
-            {
-                if (m_session_state == QUWBS_FBS_SESSION_STATE_ACTIVE)
-                {
-                    uint32_t delta_ticks = (uint32_t)(now - last_cb);
-                    uint32_t delta_ms = (uint32_t)(((uint64_t)delta_ticks * 33000ULL) / 32768ULL);
-                    uint32_t timeout_threshold_ms = 5000U + (uint32_t)g_comp971_restart_jitter_ms;
+            const bool ok = comp971_uwb_stage2_mac_restart();
+            action = comp971_uwb_recovery_on_restart_result(&m_rec_ctx, &m_cb_progress, now_ms, ok);
+        }
 
-                    if (delta_ms >= timeout_threshold_ms)
-                    {
-                        m_rec_attempts++;
-                        bool ok = comp971_uwb_stage2_mac_restart();
-                        if (ok)
-                        {
-                            m_rec_state = COMP971_REC_COOLDOWN;
-                            m_rec_timer_tick = now;
-                            m_rec_start_tick = now;
-                            m_rec_start_seq = cb_seq;
-                            m_rec_consecutive_valid = 0;
-                            m_rec_last_consumed_valid_seq = val_seq;
-                        }
-                        else
-                        {
-                            if (m_rec_attempts >= COMP971_REC_MAX_ATTEMPTS)
-                            {
-                                m_rec_state = COMP971_REC_HOLD;
-                                m_rec_timer_tick = now;
-                                (void)comp971_ble_pilot_publish_uwb_diagnostic(
-                                    COMP971_UWB_PAIR_INDEX, 0xEDU, (int32_t)m_rec_attempts, local_timestamp_us());
-                            }
-                            else
-                            {
-                                m_rec_state = COMP971_REC_BACKOFF;
-                                m_rec_timer_tick = now;
-                            }
-                        }
-                    }
-                }
-                break;
-            }
-
-            case COMP971_REC_COOLDOWN:
-            {
-                /* Case 1 & Case 2: A new callback has arrived since last evaluation */
-                if ((cb_seq > m_rec_start_seq) && (cb_cookie == m_rec_session_cookie))
-                {
-                    uint32_t new_cb_count = cb_seq - m_rec_start_seq;
-                    uint32_t new_valid_count = (val_seq >= m_rec_last_consumed_valid_seq) ?
-                                               (val_seq - m_rec_last_consumed_valid_seq) : 0U;
-
-                    /* If the callback streak was broken, or any intervening failure arrived */
-                    if ((cb_streak == 0U) || (new_valid_count < new_cb_count))
-                    {
-                        /* Case 2: New failed ranging event occurred -> reset success streak */
-                        m_rec_consecutive_valid = 0;
-                        m_rec_last_consumed_valid_seq = val_seq;
-                    }
-                    else if ((new_valid_count > 0U) && (val_cookie == m_rec_session_cookie))
-                    {
-                        /* Case 1: New valid ranging event(s) arrived with 0 intervening failures -> update success streak */
-                        m_rec_consecutive_valid = (uint8_t)(m_rec_consecutive_valid + new_valid_count);
-                        m_rec_last_consumed_valid_seq = val_seq;
-                    }
-                    m_rec_start_seq = cb_seq;
-
-                    if ((m_rec_consecutive_valid >= 2U) && (cb_streak >= 2U))
-                    {
-                        /* Recovery verified: 2 distinct valid post-restart rounds with no intervening failures */
-                        m_rec_state = COMP971_REC_IDLE;
-                        m_rec_attempts = 0;
-                        m_rec_consecutive_valid = 0;
-                        break;
-                    }
-                }
-                /* Case 3: No new ranging event arrived (cb_seq == m_rec_start_seq)
-                 * Preserve m_rec_consecutive_valid without resetting */
-
-                uint32_t cd_ticks = (uint32_t)(now - m_rec_timer_tick);
-                uint32_t cd_ms = (uint32_t)(((uint64_t)cd_ticks * 33000ULL) / 32768ULL);
-                if (cd_ms >= COMP971_REC_COOLDOWN_MS)
-                {
-                    m_rec_attempts++;
-                    if (m_rec_attempts >= COMP971_REC_MAX_ATTEMPTS)
-                    {
-                        m_rec_state = COMP971_REC_HOLD;
-                        m_rec_timer_tick = now;
-                        (void)comp971_ble_pilot_publish_uwb_diagnostic(
-                            COMP971_UWB_PAIR_INDEX, 0xEDU, (int32_t)m_rec_attempts, local_timestamp_us());
-                    }
-                    else
-                    {
-                        m_rec_state = COMP971_REC_BACKOFF;
-                        m_rec_timer_tick = now;
-                    }
-                }
-                break;
-            }
-
-            case COMP971_REC_BACKOFF:
-            {
-                uint32_t bo_ticks = (uint32_t)(now - m_rec_timer_tick);
-                uint32_t bo_ms = (uint32_t)(((uint64_t)bo_ticks * 33000ULL) / 32768ULL);
-                if (bo_ms >= COMP971_REC_BACKOFF_MS)
-                {
-                    bool ok = comp971_uwb_stage2_mac_restart();
-                    if (ok)
-                    {
-                        m_rec_state = COMP971_REC_COOLDOWN;
-                        m_rec_timer_tick = now;
-                        m_rec_start_tick = now;
-                        m_rec_start_seq = cb_seq;
-                        m_rec_consecutive_valid = 0;
-                        m_rec_last_consumed_valid_seq = val_seq;
-                    }
-                    else
-                    {
-                        /* SDK restart failed again; increment attempt for this failed restart invocation */
-                        m_rec_attempts++;
-                        if (m_rec_attempts >= COMP971_REC_MAX_ATTEMPTS)
-                        {
-                            m_rec_state = COMP971_REC_HOLD;
-                            m_rec_timer_tick = now;
-                            (void)comp971_ble_pilot_publish_uwb_diagnostic(
-                                COMP971_UWB_PAIR_INDEX, 0xEDU, (int32_t)m_rec_attempts, local_timestamp_us());
-                        }
-                        else
-                        {
-                            m_rec_timer_tick = now;
-                        }
-                    }
-                }
-                break;
-            }
-
-            case COMP971_REC_HOLD:
-            {
-                uint32_t hold_ticks = (uint32_t)(now - m_rec_timer_tick);
-                uint32_t hold_ms = (uint32_t)(((uint64_t)hold_ticks * 33000ULL) / 32768ULL);
-                if (hold_ms >= COMP971_REC_HOLD_MS)
-                {
-                    m_rec_attempts = 0;
-                    m_rec_state = COMP971_REC_IDLE;
-                }
-                break;
-            }
-
-            default:
-                m_rec_state = COMP971_REC_IDLE;
-                break;
+        if (action == COMP971_REC_ACTION_ENTER_HOLD)
+        {
+            (void)comp971_ble_pilot_publish_uwb_diagnostic(
+                COMP971_UWB_PAIR_INDEX, 0xEDU, (int32_t)m_rec_ctx.attempts, local_timestamp_us());
         }
     }
 #endif
@@ -1175,7 +1022,6 @@ bool comp971_uwb_stage2_mac_restart(void)
     }
 
     m_session_state = QUWBS_FBS_SESSION_STATE_ACTIVE;
-    m_rec_session_cookie++;
     nrf_gpio_pin_write(NRF_GPIO_PIN_MAP(0, 22), 0);
     return true;
 #else
