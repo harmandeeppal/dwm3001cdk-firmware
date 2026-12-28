@@ -109,6 +109,8 @@ void comp971_uwb_two_node_publish_pending_event(void);
 uint32_t comp971_calc_crc32(const uint8_t *data, size_t length);
 bool comp971_uwb_stage1_restart(void);
 bool comp971_uwb_stage2_mac_restart(void);
+void comp971_uwb_request_soft_restart(void);
+uint32_t comp971_uwb_get_cb_sequence(void);
 uint32_t comp971_uwb_get_last_cb_tick(void);
 bool comp971_uwb_is_active(void);
 void comp971_uwb_record_stall_snapshot(uint8_t stage, uint32_t duration_ms, uint16_t trigger_flags);

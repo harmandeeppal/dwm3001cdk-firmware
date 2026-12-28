@@ -62,8 +62,10 @@ jobs:
             --inline-suppr --suppress=missingIncludeSystem --suppress=missingInclude \
             firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_qflash_ram_guard.c \
             firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_uwb_recovery.c \
+            firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_supervisor_policy.c \
             tests/c_unit/test_protocol_and_guard.c \
-            tests/c_unit/test_uwb_recovery.c
+            tests/c_unit/test_uwb_recovery.c \
+            tests/c_unit/test_supervisor_policy.c
 
       - name: Compile and run host C unit tests with ASan and UBSan
         run: |
@@ -83,6 +85,13 @@ jobs:
             firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_uwb_recovery.c \
             -o /tmp/test_uwb_recovery
           /tmp/test_uwb_recovery
+          gcc -std=c11 -Wall -Wextra -Werror -Wundef \
+            -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Ifirmware/qorvo_qm33_motion_node/official_sdk_project/Common/include \
+            tests/c_unit/test_supervisor_policy.c \
+            firmware/qorvo_qm33_motion_node/official_sdk_project/Common/src/comp971_supervisor_policy.c \
+            -o /tmp/test_supervisor_policy
+          /tmp/test_supervisor_policy
 
   safety-guards:
     name: Flash Safety Guard

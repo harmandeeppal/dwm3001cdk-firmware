@@ -164,7 +164,7 @@ int comp971_icm20948_init(void)
     nrfx_twim_config_t const config = {
         .scl = COMP971_I2C_SCL_PIN,
         .sda = COMP971_I2C_SDA_PIN,
-        .frequency = NRF_TWIM_FREQ_100K,
+        .frequency = NRF_TWIM_FREQ_400K,
         .interrupt_priority = 6U,
         .hold_bus_uninit = false,
     };

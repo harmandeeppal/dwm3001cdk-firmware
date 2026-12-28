@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with Co
 ## [Unreleased]
 
 ### Fixed
+- **Clean-SDK DW3000 instrumentation (`D-10`):** Added in-repo `comp971_dw3000_diag_shim.c` defining all 14 `g_dw3000_*`/`g_interface_*` globals and capturing TX/RX counts via `-Wl,--wrap=interface_tx_frame` and `-Wl,--wrap=interface_rx_enable`, leaving stock Qorvo QM33 SDK 1.1.1 unmodified.
+- **Task priority hierarchy & 400 kHz I2C (`D-02`):** Set explicit priorities in `main.c` (`supervisor=4`, `uwb=3`, `imu=2`, `status=1` with `_Static_assert` checks), tightened `uwb_task` loop delay from 100 ms to 25 ms, and upgraded ICM-20948 TWIM1 from `NRF_TWIM_FREQ_100K` to `NRF_TWIM_FREQ_400K`.
+- **FiRa slot margin & macro wiring (`D-03`):** Widened `COMP971_CONFIG_SLOT_DURATION_RSTU` from `2400U` (2.0 ms) to `3600U` (3.0 ms), updated `configure_official_defaults()` to read `COMP971_CONFIG_*` macros instead of `FIRA_DEFAULT_*`, and added a regression test in `tests/c_unit/test_protocol_and_guard.c`.
+- **Pelvis soft-recovery policy (`D-04`):** Extracted pure C11 `comp971_supervisor_policy.{h,c}` (7/7 host ASan/UBSan suites in `tests/c_unit/test_supervisor_policy.c`) and wired lock-free soft MAC restart delegation to `uwb_task` with a 2000 ms grace window before escalating to `NVIC_SystemReset()`.
+- **UWB timestamp RTC1 prescaler drift:** Fixed `local_timestamp_us()` in `comp971_uwb_official_fira.c` to use `((uint64_t)xTaskGetTickCount() * 33000000ULL) / 32768ULL`, matching `imu_task` and eliminating `-7,030.3 ppm` drift.
 - **Controlee recovery counter lockout (`D-01`):** Extracted pure C11 state machine into `comp971_uwb_recovery.{h,c}` and updated `comp971_uwb_official_fira.c` so both Controller and Controlee roles advance callback progress counters on every ranging report (HIL 6-node soak verification pending under `D-05`).
 
 ### Added
