@@ -69,9 +69,26 @@ These seven enhancements were approved for the roadmap to harden reliability, pr
 - **What we will build:** Commit a trimmed, deterministic `< 500 KB` binary capture fixture under `tests/fixtures/` exercising IMU batches, UWB star ranges, sequence gaps, and a Pelvis reboot boundary for offline CI replay tests. Pair it with a pre-commit hook rejecting files larger than 5 MB.
 - **Why it matters for scaling:** Catches real pipeline regressions on every PR without external downloads, while keeping Git history lean and fast to clone.
 
+### `E-08` — Offline 6-Node C11 Discrete-Event Mesh & Fault-Injection Simulator
+- **Status:** Planned (Phase 5 — `M-02`)
+- **What problem it solves:** Physical boards are not always attached during development, and bugs like crystal drift collisions, missed Poll frames, reboot cascades, and phase-lock runaway are hard to reproduce deterministically on a bench.
+- **What we will build:** A deterministic C11 discrete-event simulator under `tests/sim/` that runs the real pure-C firmware modules (`comp971_uwb_recovery.c`, `comp971_uwb_mesh_sched.c`) for all 6 virtual nodes simultaneously across a simulated 30-minute soak under ±20 ppm oscillator drift, configurable RF packet loss, SoftDevice BLE jitter, and injected Pelvis/Controlee reboots. It emits real `0xC9 0x71` binary capture streams verified end-to-end by `decode_gateway_capture.py` and `prepare_step28b_dataset.py`.
+- **Why it matters for scaling:** Catches multi-node scheduling and recovery flaws in seconds in CI (with ASan/UBSan) before hardware plug-in, saving days of bench debugging.
+
 ---
 
-## 3. Future Platform Milestones (Phase 6 — Backlog)
+## 3. 15-Pair Pairwise UWB Mesh Milestones ([ADR-0005](../adr/0005-six-node-15-pair-uwb-mesh.md))
+
+| ID | Status | Scope & Exit Gate |
+|---|---|---|
+| `M-01` | Open | **Clean-SDK Build + Firmware Hardening (`D-10`, `D-02`–`D-04`):** Add in-repo instrumentation definitions (`D-10`, zero vendor SDK patches), elevate `uwb_task` above `imu_task` + upgrade I2C to 400 kHz (`D-02`), widen `slot_duration_rstu` to `3600` (`D-03`), add Pelvis soft MAC restart before `NVIC_SystemReset()` (`D-04`). **Exit gate:** clean `arm-none-eabi-gcc` `.elf`/`.hex` build + documented flash/RAM budget. |
+| `M-02` | Open | **Pure C11 5-Session Scheduler + 6-Node Simulator (`E-01`, `E-08`):** Implement `comp971_uwb_mesh_sched.{h,c}` (Sessions `100`–`104`, 250 ms super-frame, Pelvis-anchored ±8 ms phase lock) and validate a simulated 30-minute 6-node soak under ±20 ppm drift, RF loss, BLE jitter, and reboot cascades in `tests/sim/` with ASan/UBSan. **Exit gate:** zero collisions, zero permanent lockouts, bounded recovery across all fault scenarios. |
+| `M-03` | Open | **Firmware Integration + Host 15-Pair Pipeline:** Wire multi-session FiRa manager into `comp971_uwb_official_fira.c` (with Plan B compile-time/runtime fallback hook ready if needed), update `decode_gateway_capture.py` and `prepare_step28b_dataset.py` to map `(source_node, sub_idx)` → canonical pairs `0..14` while preserving Phase 3 star backwards compatibility. **Exit gate:** clean ARM build + simulated `.bin` → decode → Step 28B 15-pair alignment passes in CI. |
+| `M-04` | Blocked (no hardware attached) | **Incremental HIL Bring-Up & Fleet Rollout (`D-05`):** Flash via `--sectorerase` only (verify Sector 126/UICR unchanged on all 6 boards). Step incrementally: 2 concurrent sessions → 3 → all 5 sessions / 15 pairs (fall back to Plan B role rotation only if SRAM or `uwbmac` contention appears). Pass a 30-min real-hardware soak + Step 28B 15-pair check, then promote `dev` → `main`. |
+
+---
+
+## 4. Future Platform Milestones (Phase 6 — Backlog)
 
 - **Target architecture shift — 6-node pairwise 15-pair UWB network (user direction, 28 Dec 2026):** Formalize transition from the 5-link star topology to a full 15-pair pairwise UWB network (see `firmware/qorvo_qm33_motion_node/docs/UWB_15_PAIR_MESH_DESIGN.md`) via a dedicated ADR (`docs/adr/0005-six-node-15-pair-uwb-mesh.md`) and Product North Star update on `plan`, after verifying Qorvo QM33 SDK 1.1.1 FiRa multi-session / scheduled time-slot capabilities and slot budget math.
 - **Cross-device clock synchronization (Phase B protocol target):** Populate `sync_epoch`, `offset_us`, `drift_ppb`, and `uncertainty_us` rather than fixed `sync_epoch = 0`.
