@@ -3,7 +3,7 @@
 **Document Priority:** Top-level product and architecture anchor. Read before any design, firmware, protocol, or tooling decision.  
 **Project:** AUT COMP971 Dissertation — Multimodal Inertial-UWB Fusion for Real-Time Human Motion Forecasting  
 **Repository:** `harmandeeppal/dwm3001cdk-firmware`  
-**Status:** Active (updated 27 December 2026)
+**Status:** Active (updated 28 December 2026)
 
 ---
 
@@ -26,7 +26,7 @@ This repository exists to eliminate those four failure modes with disciplined em
 
 The system consists of three tightly integrated components:
 
-1. **Unified Wearable Node Firmware** (`firmware/qorvo_qm33_motion_node/`) — A single compiled binary built on the official Qorvo QM33 SDK 1.1.1, FreeRTOS, and Nordic SoftDevice S113 running on six Qorvo DWM3001CDK boards (nRF52833 BLE MCU + DW3110 UWB transceiver + external ICM-20948 6-axis IMU). At boot, each board reads its factory read-only `NRF_FICR->DEVICEID` to assign its anatomical identity (Head, Pelvis, Left Wrist, Right Wrist, Left Ankle, Right Ankle), UWB short address (`0x0001`–`0x0006`), FiRa role (Pelvis Controller vs. five limb Controlees), BLE advertising name, and restart jitter.
+1. **Unified Wearable Node Firmware** (`firmware/qorvo_qm33_motion_node/`) — A single compiled binary built on the official Qorvo QM33 SDK 1.1.1, FreeRTOS, and Nordic SoftDevice S113 running on six Qorvo DWM3001CDK boards (nRF52833 BLE MCU + DW3110 UWB transceiver + external ICM-20948 6-axis IMU). At boot, each board reads its factory read-only `NRF_FICR->DEVICEID` to assign its anatomical identity (Head, Pelvis, Left Wrist, Right Wrist, Left Ankle, Right Ankle), UWB short address (`0x0001`–`0x0006`), BLE advertising name, restart jitter, and FiRa schedule roles (moving from the verified Phase 3 5-link Pelvis star baseline to the target **6-node, 15-pair pairwise UWB mesh** defined in [ADR-0005](adr/0005-six-node-15-pair-uwb-mesh.md)).
 2. **Central BLE-to-USB Gateway Firmware** (`firmware/nrf52840_dongle_motion_gateway/`) — Zephyr RTOS firmware on a Nordic nRF52840 USB Dongle that maintains concurrent BLE central connections to all six wearables, enforces required ATT MTU and framing boundaries, tracks packet/sequence loss, and pipes binary framed records (`0xC9 0x71`) over USB CDC ACM to the host PC.
 3. **Host Operational, Calibration & Causal Alignment Tooling** (`tools/`, `config/`, `outputs/`) — Safe sector-erase flashing scripts, live multi-node telemetry monitoring, high-throughput raw binary capture, lossless decoding, hardware configuration validation, and the canonical Step 28B causal 60 Hz alignment pipeline that outputs exact integer-grid records carrying explicit measurement validity and age flags.
 
@@ -67,17 +67,18 @@ To prevent scope creep and keep this repository focused, reliable, and auditable
 
 ### Forward Roadmap (Phases 4–6)
 
-- **Phase 4 — Governance, Remediation & Uniform Fleet Rollout (Current Priority):**
-  - Establish durable repository governance (`plan` / `dev` / `main` branching, standards, ADRs, automated CI/CD, and safety guards).
-  - Resolve the four verified Oct-16 firmware defects: Controlee recovery counter bug, `uwb_task` priority and 400 kHz I2C upgrade, slot duration margin, and Pelvis soft recovery prior to hard reset.
-  - Flash a single unified, version-stamped release binary across all six physical boards using `--sectorerase`, eliminating version skew and confirming parity with a fresh 30-minute 6-node soak.
-- **Phase 5 — Scalable Engineering Foundations (Reliability & Automation):**
-  - Extract hardware-independent C logic (CRC32, recovery state machine, snapshot commit, star packer, node lookup) into host-compilable modules tested under ASan/UBSan on every PR.
-  - Lock C↔Python wire-protocol ABI with automated cross-language contract tests and a compact committed binary replay fixture.
-  - Embed firmware version/git-SHA telemetry with SHA-256 release manifests, drive node identity tables from `config/device_registry.json`, and make all build/flash scripts path-portable.
-- **Phase 6 — Extensible Sensor Platform (Future Scaling):**
-  - Support repeatable multi-kit provisioning (swapping spare boards or building a second 6-node kit without editing C headers).
-  - Enable controlled evaluation of protocol v2 improvements (clock-sync epoch mapping, higher ranging cadence, or optional hybrid/mesh ranging modes) behind versioned contracts and ADRs, without breaking v1 capture archives.
+- **Phase 4 — Governance, Firmware Hardening & Clean ARM Build (Current Priority):**
+  - Establish durable repository governance (`plan` / `dev` / `main` branching, standards, ADRs, automated CI/CD, and safety guards). *(Completed via PRs #1–#6.)*
+  - Resolve verified Oct-16 firmware defects: Controlee recovery counter bug (`D-01`, merged in PR #7), clean-SDK instrumentation globals (`D-10`), `uwb_task` priority and 400 kHz I2C upgrade (`D-02`), slot duration margin (`D-03`, `3600 RSTU` = 3.0 ms), and Pelvis soft recovery prior to hard reset (`D-04`).
+  - Prove clean `arm-none-eabi-gcc` `.elf`/`.hex` compilation and nRF52833 flash/RAM headroom offline before flashing hardware.
+- **Phase 5 — 15-Pair Pairwise UWB Mesh & Rigorous Offline Simulation:**
+  - Transition from the Phase 3 5-link star baseline to the **6-node, 15-pair pairwise UWB network** (`5 + 4 + 3 + 2 + 1 = 15` direct links across 5 staggered One-to-Many FiRa sessions at 4.0 Hz, [ADR-0005](adr/0005-six-node-15-pair-uwb-mesh.md)), preserving zero-reflash gateway compatibility.
+  - Validate the pure C11 scheduler and Pelvis-anchored phase-lock controller in a deterministic **6-node discrete-event simulator (`E-08`)** under ±20 ppm clock drift, RF packet loss, BLE jitter, and reboot cascades, feeding simulated `.bin` captures into `decode_gateway_capture.py` → `prepare_step28b_dataset.py`.
+  - Complete remaining reliability tooling: cross-language protocol contracts (`E-02`), firmware version/Git-SHA telemetry + SHA-256 release manifests (`E-04`), registry-driven node identity table (`E-05`), and compact CI replay fixture (`E-07`).
+- **Phase 6 — Incremental HIL Bring-Up, Fleet Rollout & Scaling:**
+  - When physical boards are attached, validate incrementally (2 concurrent sessions → 3 → all 5 sessions / 15 pairs; Plan B single-session role-rotation fallback ready on identical wire contract if needed).
+  - Flash one unified, version-stamped release binary across all six boards using `--sectorerase`, pass a 30-minute 6-node soak + Step 28B 15-pair alignment check, and promote `dev` → `main`.
+  - Enable repeatable multi-kit provisioning and future protocol v2 improvements (clock-sync epoch mapping, higher ranging cadence) behind versioned contracts and ADRs without breaking v1 capture archives.
 
 ### Architectural Direction & Guiding Trade-Offs
 
