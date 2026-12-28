@@ -1,6 +1,6 @@
 # ADR-0003: Six-Node FiRa One-to-Many DS-TWR Star Topology
 
-- **Status:** Accepted
+- **Status:** Accepted (Phase 3 Baseline) — Target topology superseded by [ADR-0005](0005-six-node-15-pair-uwb-mesh.md) pending 15-pair HIL acceptance
 - **Date:** 2026-10-07
 - **Decision Drivers:** Deterministic ranging cadence, airtime efficiency, reliable collision control on six wearable nodes.
 
