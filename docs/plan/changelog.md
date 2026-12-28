@@ -5,12 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), with Co
 
 ## [Unreleased]
 
+### Fixed
+- **Controlee recovery counter lockout (`D-01`):** Extracted pure C11 state machine into `comp971_uwb_recovery.{h,c}` and updated `comp971_uwb_official_fira.c` so both Controller and Controlee roles advance callback progress counters on every ranging report (HIL 6-node soak verification pending under `D-05`).
+
 ### Added
+- Proposed **[ADR-0005](../adr/0005-six-node-15-pair-uwb-mesh.md)** defining the Qorvo QM33 SDK 1.1.1-verified 5-session staggered One-to-Many FiRa architecture for the **6-node, 15-pair pairwise UWB mesh** (4.0 Hz full matrix, zero gateway reflash, Plan B fallback). Updated `PRODUCT_NORTH_STAR.md`, `adr/0003`, `adr/README.md`, and `roadmap.md` (`E-08` offline 6-node C11 simulator + milestones `M-01`–`M-04`).
+- Host-compiled C11 regression tests (`tests/c_unit/test_uwb_recovery.c`, 7/7 suites) wired into `baseline-ci.yml` with `cppcheck`, `-Wundef`, ASan, and UBSan (`E-01`).
 - Repository governance foundation on `plan` (PR #1, synced to `dev` via PR #2): `AGENTS.md`, `CONTRIBUTING.md`, `docs/PRODUCT_NORTH_STAR.md`, `docs/BRANCH_PROTECTION_SETUP.md`, `docs/plan/{roadmap,changelog}.md`, `docs/standards/*.md`, and initial ADRs (`0001`–`0004`).
 - Embedded CI/CD workflows (`.github/workflows/`): `branch-protection-validator.yml`, `pr-title-validator.yml`, `baseline-ci.yml`, `security-gate.yml`, `codeql.yml`, and `weekly-audit.yml`.
 - GitHub Ruleset definitions (`.github/rulesets/{plan,dev,main}.json`) prepared for activation after CI checks are verified green.
 - Tooling & quality configs: `pyproject.toml`, `.clang-format`, `.pre-commit-config.yaml` (5 MB large-file guard + flash-safety hook).
 - Automated checks & tests: static flash-safety guard (`tools/ci/check_flash_safety.py`, `tests/test_flash_safety_guard.py`, `E-03`), C↔Python wire-protocol ABI contract tests (`tests/test_protocol_contract.py`, `E-02`), and host-compiled C11 unit test harness with ASan/UBSan (`tests/c_unit/`, `E-01` foundation).
+- Portable operational tooling (`D-06`, `E-06`): `$PSScriptRoot`-relative paths, `COMP971_QORVO_SDK_DIR` env var, and dynamic `Get-Command` lookup across `build_unified_motion_node.ps1`, `build_motion_node.ps1`, `flash_motion_node.ps1`, `live_six_node_viewer.ps1`, `prepare_step28b_dataset.py`, and `tools/README.md`, plus `tools/check_environment.ps1` and `tests/test_portable_scripts.py`.
+- Repository hygiene (`D-07` partial): expanded `.gitignore` to exclude `_build*/`, `tools/firmware_dumps/`, and `*.obj`/`*.o`/`*.d` without deleting any local files.
 
 ### Planned (see [roadmap.md](roadmap.md))
 - CI/CD workflows, GitHub Rulesets (`plan`, `dev`, `main`), Python/C linting & static analysis configs, and flash-safety static guard.

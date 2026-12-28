@@ -10,13 +10,14 @@ This document is the living backlog for `dwm3001cdk-firmware`. Defects found out
 
 | ID | Priority | Status | Area | Summary & Reference |
 |---|---|---|---|---|
-| `D-01` | P0 | Open | `uwb` | **Controlee recovery counter bug:** In `comp971_uwb_official_fira.c` (lines 557–589), `g_fira_valid_sequence`, `g_fira_cb_valid_streak`, and `g_fira_last_valid_cookie` are updated only inside `if (g_comp971_uwb_role == COMP971_UWB_CONTROLLER)`. Controlees running v6.7 treat restored ranging as failure and lock into a 30 s `COMP971_REC_HOLD` (`0xED`). Audit: `docs/05_AUDIT_UWB_NODE_ASYMMETRY_AND_ROOT_CAUSES.md`. |
+| `D-01` | P0 | Done | `uwb` | **Controlee recovery counter bug:** Extracted pure C11 state machine into `comp971_uwb_recovery.{h,c}` and moved callback progress updates outside the controller-only branch in `comp971_uwb_official_fira.c`. Verified by 7/7 host ASan/UBSan test suites in `tests/c_unit/test_uwb_recovery.c` (HIL 6-node soak pending under `D-05`). |
 | `D-02` | P0 | Open | `firmware` / `imu` | **Task priority tie & 100 kHz I2C:** `uwb_task`, `imu_task`, and `status_task` all run at FreeRTOS priority `2U` in `main.c`, and `comp971_icm20948.c:168` still configures TWIM1 at `NRF_TWIM_FREQ_100K` (~2.0 ms bus time). Elevate `uwb_task` above `imu_task` and move I2C to 400 kHz (`NRF_TWIM_FREQ_400K`). |
 | `D-03` | P1 | Open | `uwb` | **Slot duration margin:** `COMP971_CONFIG_SLOT_DURATION_RSTU` in `comp971_config_shared.h:11` is `2400U` (2.0 ms). Evaluate widening to `3600U` (3.0 ms) to add +1.0 ms delayed-TX turnaround margin against `HPDWARN` / `status = 32`. |
 | `D-04` | P1 | Open | `firmware` / `uwb` | **Pelvis hard-reset cascade:** In `main.c` (`supervisor_task`, lines 298–320), Pelvis skips soft MAC recovery and escalates directly to `NVIC_SystemReset()` after a 2 s stall, triggering a ~10 s blackout that expires all 5 Controlee watchdogs simultaneously. Add soft MAC restart attempt before resetting. |
 | `D-05` | P1 | Open | `hardware` | **Firmware version skew across boards:** Physical nodes run mixed builds (Nodes 0, 3, 4, 5 on 9 Oct build; Node 2 on 10 Oct v6.7; Node 1 on 11 Oct Step 17). After fixing `D-01`–`D-04`, flash a single unified binary across all 6 boards using `--sectorerase` and run a fresh 30-min soak. |
-| `D-06` | P1 | Open | `tools` | **Hardcoded stale `hardware\` paths:** `tools/build_unified_motion_node.ps1` and `tools/flash_motion_node.ps1` still reference the old `hardware\` subdirectory and hardcoded local OneDrive user paths. Fix under `E-06`. |
-| `D-07` | P2 | Open | `chore` | **Untracked local workspace clutter:** `tools/firmware_dumps/` (~1.18 GB), `_build_explicit_mesh_20260927/`, `_build_mesh_preamble_fix_20260928/`, `scripts/`, `tools/*.obj`, `tools/test_c_retention_frame*`, `HANDOVER_INSTRUCTIONS_UWB_FIRA.md`, and 18 zero-byte files in `tools/` need `.gitignore` updates and explicit user cleanup decisions. |
+| `D-06` | P1 | Done | `tools` | **Hardcoded stale `hardware\` paths:** Replaced with `$PSScriptRoot`-relative paths, `COMP971_QORVO_SDK_DIR` env var, and dynamic `Get-Command` lookup across `build_unified_motion_node.ps1`, `build_motion_node.ps1`, `flash_motion_node.ps1`, `live_six_node_viewer.ps1`, `prepare_step28b_dataset.py`, and `tools/README.md`. Verified by `tests/test_portable_scripts.py`. |
+| `D-07` | P2 | Done | `chore` | **Untracked local workspace clutter:** `.gitignore` ignores `_build*/`, `tools/firmware_dumps/`, and `*.obj`/`*.o`/`*.d`; all 23 approved obsolete/zero-byte untracked local files were deleted (`git status` clean). |
+| `D-10` | P1 | Open | `firmware` | **Missing custom SDK instrumentation globals in clean Qorvo SDK 1.1.1:** Freshly extracted `C:\COMP971_QORVO_SDK_1_1_1\Libs\dwt_uwb_driver\deca_interface.c` is stock vendor code and does not define `g_dw3000_tx_count`, `g_dw3000_late_tx_count`, or `g_interface_tx_count` referenced as `extern` in `comp971_uwb_official_fira.c`. Decide whether to provide local wrapper/stubs inside this repo (avoiding vendor SDK patches) before compiling full `.hex`. |
 | `D-08` | P2 | Open | `docs` / `config` | **Spec drift against v1 implementation:** `docs/00_HARDWARE_SYSTEM_GUIDE.md`, `docs/02_WIRE_PROTOCOL_AND_TELEMETRY_SPEC.md`, and `config/ble_uwb_telemetry_v1.json` still reference legacy 3-sample / 74-byte IMU batches and sequential 15-pair mesh scheduling instead of the active 6-sample (max 9 / 206-byte) star v1 firmware. Also verify whether `comp971_node_status` / gateway MTU enforcement (`BLE_REQUIRED_ATT_MTU`) matches `COMP971_REQUIRED_ATT_MTU = 209U`. |
 | `D-09` | P2 | Open | `gateway` | **Stale include directory in gateway CMakeLists:** `firmware/nrf52840_dongle_motion_gateway/CMakeLists.txt:11` references `../dwm3001cdk_motion_node/src` (old pre-migration path); `ble_telemetry_protocol.h` currently resides only under `firmware/archive/dwm3001cdk_legacy_proto/src/`. Consolidate shared protocol header location before next gateway rebuild. |
 
@@ -27,7 +28,7 @@ This document is the living backlog for `dwm3001cdk-firmware`. Defects found out
 These seven enhancements were approved for the roadmap to harden reliability, prevent silent regressions, and keep the project scalable as node counts, kits, or downstream consumers grow.
 
 ### `E-01` — Host-Compilable Pure C Core + ASan/UBSan CI (`c-host-tests`)
-- **Status:** In Progress (foundation added in `tests/c_unit/` + `baseline-ci.yml`; extraction of recovery state machine and snapshot commit pending)
+- **Status:** In Progress (`comp971_qflash_ram_guard.c` + `comp971_uwb_recovery.{h,c}` tested via `tests/c_unit/test_protocol_and_guard.c` and `tests/c_unit/test_uwb_recovery.c` under ASan/UBSan; snapshot commit and star packer extraction remaining)
 - **What problem it solves:** Right now, pure logic (CRC32, Controlee recovery state machine, two-phase retained/frozen snapshot commit, star-range packet packing, FICR table lookup) is interleaved with Nordic/Qorvo HAL calls, so it can only be verified after compiling with the proprietary SDK and flashing physical boards.
 - **What we will build:** Extract hardware-independent C modules with clean interfaces, compile them on standard `gcc` in GitHub Actions with `-Wall -Wextra -Werror -fsanitize=address,undefined`, and run deterministic unit tests covering edge cases and failure transitions.
 - **Why it matters for scaling:** A fast host-side state-machine test catches bugs like `D-01` (Controlee recovery counter bug) in seconds on every PR before touching real hardware.
@@ -57,7 +58,7 @@ These seven enhancements were approved for the roadmap to harden reliability, pr
 - **Why it matters for scaling:** Makes replacing damaged hardware, tracking multiple kits, or scaling beyond six nodes predictable and drift-free.
 
 ### `E-06` — Portable Build/Flash Scripts & Environment Preflight Check
-- **Status:** Planned (Phase 4)
+- **Status:** Done (`tools/check_environment.ps1`, `tests/test_portable_scripts.py`, and portable paths across build/flash/viewer/pipeline scripts)
 - **What problem it solves:** Current PowerShell build/flash scripts hardcode machine-specific paths (`C:\Users\harma\OneDrive...\hardware\...`) and fixed SDK paths, which breaks on any new workstation or after repo reorganization (`D-06`).
 - **What we will build:** Replace hardcoded paths with `$PSScriptRoot`-relative paths and environment variables (e.g., `COMP971_QORVO_SDK_DIR`), plus add `tools/check_environment.ps1` to verify required tools (`cmake`, `arm-none-eabi-gcc`, `nrfjprog`, `python`, `pytest`, `cppcheck`) before building or flashing.
 - **Why it matters for scaling:** Any developer, supervisor, examiner, or fresh machine can clone the repo, run the preflight check, build, and safely flash without manual script patching.
@@ -68,9 +69,26 @@ These seven enhancements were approved for the roadmap to harden reliability, pr
 - **What we will build:** Commit a trimmed, deterministic `< 500 KB` binary capture fixture under `tests/fixtures/` exercising IMU batches, UWB star ranges, sequence gaps, and a Pelvis reboot boundary for offline CI replay tests. Pair it with a pre-commit hook rejecting files larger than 5 MB.
 - **Why it matters for scaling:** Catches real pipeline regressions on every PR without external downloads, while keeping Git history lean and fast to clone.
 
+### `E-08` — Offline 6-Node C11 Discrete-Event Mesh & Fault-Injection Simulator
+- **Status:** Planned (Phase 5 — `M-02`)
+- **What problem it solves:** Physical boards are not always attached during development, and bugs like crystal drift collisions, missed Poll frames, reboot cascades, and phase-lock runaway are hard to reproduce deterministically on a bench.
+- **What we will build:** A deterministic C11 discrete-event simulator under `tests/sim/` that runs the real pure-C firmware modules (`comp971_uwb_recovery.c`, `comp971_uwb_mesh_sched.c`) for all 6 virtual nodes simultaneously across a simulated 30-minute soak under ±20 ppm oscillator drift, configurable RF packet loss, SoftDevice BLE jitter, and injected Pelvis/Controlee reboots. It emits real `0xC9 0x71` binary capture streams verified end-to-end by `decode_gateway_capture.py` and `prepare_step28b_dataset.py`.
+- **Why it matters for scaling:** Catches multi-node scheduling and recovery flaws in seconds in CI (with ASan/UBSan) before hardware plug-in, saving days of bench debugging.
+
 ---
 
-## 3. Future Platform Milestones (Phase 6 — Backlog)
+## 3. 15-Pair Pairwise UWB Mesh Milestones ([ADR-0005](../adr/0005-six-node-15-pair-uwb-mesh.md))
+
+| ID | Status | Scope & Exit Gate |
+|---|---|---|
+| `M-01` | Open | **Clean-SDK Build + Firmware Hardening (`D-10`, `D-02`–`D-04`):** Add in-repo instrumentation definitions (`D-10`, zero vendor SDK patches), elevate `uwb_task` above `imu_task` + upgrade I2C to 400 kHz (`D-02`), widen `slot_duration_rstu` to `3600` (`D-03`), add Pelvis soft MAC restart before `NVIC_SystemReset()` (`D-04`). **Exit gate:** clean `arm-none-eabi-gcc` `.elf`/`.hex` build + documented flash/RAM budget. |
+| `M-02` | Open | **Pure C11 5-Session Scheduler + 6-Node Simulator (`E-01`, `E-08`):** Implement `comp971_uwb_mesh_sched.{h,c}` (Sessions `100`–`104`, 250 ms super-frame, Pelvis-anchored ±8 ms phase lock) and validate a simulated 30-minute 6-node soak under ±20 ppm drift, RF loss, BLE jitter, and reboot cascades in `tests/sim/` with ASan/UBSan. **Exit gate:** zero collisions, zero permanent lockouts, bounded recovery across all fault scenarios. |
+| `M-03` | Open | **Firmware Integration + Host 15-Pair Pipeline:** Wire multi-session FiRa manager into `comp971_uwb_official_fira.c` (with Plan B compile-time/runtime fallback hook ready if needed), update `decode_gateway_capture.py` and `prepare_step28b_dataset.py` to map `(source_node, sub_idx)` → canonical pairs `0..14` while preserving Phase 3 star backwards compatibility. **Exit gate:** clean ARM build + simulated `.bin` → decode → Step 28B 15-pair alignment passes in CI. |
+| `M-04` | Blocked (no hardware attached) | **Incremental HIL Bring-Up & Fleet Rollout (`D-05`):** Flash via `--sectorerase` only (verify Sector 126/UICR unchanged on all 6 boards). Step incrementally: 2 concurrent sessions → 3 → all 5 sessions / 15 pairs (fall back to Plan B role rotation only if SRAM or `uwbmac` contention appears). Pass a 30-min real-hardware soak + Step 28B 15-pair check, then promote `dev` → `main`. |
+
+---
+
+## 4. Future Platform Milestones (Phase 6 — Backlog)
 
 - **Cross-device clock synchronization (Phase B protocol target):** Populate `sync_epoch`, `offset_us`, `drift_ppb`, and `uncertainty_us` rather than fixed `sync_epoch = 0`.
 - **Protocol v2 evolution (ADR required):** Versioned extensions for richer link diagnostics, higher UWB cadence, or optional hybrid/mesh ranging modes without breaking v1 replay tools.
