@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "comp971_config_shared.h"
 #include "comp971_flash_guard.h"
 #include "comp971_telemetry_protocol.h"
 #include "qerr.h"
@@ -65,11 +66,23 @@ static void test_protocol_abi_offsets(void)
     assert(offsetof(struct comp971_stall_snapshot_v1, crc32) == 52U);
 }
 
+static void test_uwb_slot_margin_config(void)
+{
+    /* D-03 regression: 3600 RSTU = 3.0 ms/slot (1200 RSTU == 1.0 ms). */
+    const uint32_t round_duration_ms =
+        ((uint32_t)COMP971_CONFIG_ROUND_DURATION_SLOTS *
+         (uint32_t)COMP971_CONFIG_SLOT_DURATION_RSTU) /
+        1200U;
+    assert(COMP971_CONFIG_SLOT_DURATION_RSTU >= 3600U);
+    assert(round_duration_ms < COMP971_CONFIG_BLOCK_DURATION_MS);
+}
+
 int main(void)
 {
     test_qflash_ram_guard();
     test_crc32_vectors();
     test_protocol_abi_offsets();
-    printf("PASS: c_unit test_protocol_and_guard (3/3 suites)\n");
+    test_uwb_slot_margin_config();
+    printf("PASS: c_unit test_protocol_and_guard (4/4 suites)\n");
     return 0;
 }

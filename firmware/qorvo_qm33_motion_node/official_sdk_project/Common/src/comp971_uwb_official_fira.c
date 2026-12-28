@@ -176,6 +176,12 @@ volatile uint32_t g_fira_cb_valid_streak = 0U;
 volatile uint32_t g_fira_last_cb_cookie = 0U;
 volatile uint32_t g_fira_last_valid_cookie = 0U;
 
+/* Lock-free cross-task soft MAC restart request (D-04):
+ * supervisor_task increments req_seq; uwb_task (sole owner of m_uwbmac_ctx /
+ * m_fira_ctx) observes req_seq != handled_seq and executes stage2 restart. */
+static volatile uint32_t m_soft_restart_req_seq = 0U;
+static uint32_t m_soft_restart_handled_seq = 0U;
+
 static void sync_cb_progress_globals(void)
 {
     g_fira_cb_sequence = m_cb_progress.cb_sequence;
@@ -237,8 +243,9 @@ static volatile bool m_star_ranges_pending = false;
 
 static uint32_t local_timestamp_us(void)
 {
-    return (uint32_t)(((uint64_t)xTaskGetTickCount() * 1000000U) /
-                      configTICK_RATE_HZ);
+    /* Match imu_task RTC1 prescaler math (32768 / 33 = 992.969697 Hz) to
+     * eliminate -7,030.3 ppm drift relative to IMU timestamps. */
+    return (uint32_t)(((uint64_t)xTaskGetTickCount() * 33000000ULL) / 32768ULL);
 }
 
 static void record_failure(uint8_t stage, int32_t detail)
@@ -285,21 +292,21 @@ static void configure_official_defaults(void)
     memset(&m_session, 0, sizeof(m_session));
 
     m_session.rframe_config = FIRA_RFRAME_CONFIG_SP1;
-    m_session.sfd_id = FIRA_DEFAULT_SFD_ID;
-    m_session.slot_duration_rstu = FIRA_DEFAULT_SLOT_DURATION_RSTU;
-    m_session.block_duration_ms = FIRA_DEFAULT_BLOCK_DURATION_MS;
-    m_session.round_duration_slots = FIRA_DEFAULT_ROUND_DURATION_SLOTS;
+    m_session.sfd_id = COMP971_CONFIG_SFD_ID;
+    m_session.slot_duration_rstu = COMP971_CONFIG_SLOT_DURATION_RSTU;
+    m_session.block_duration_ms = COMP971_CONFIG_BLOCK_DURATION_MS;
+    m_session.round_duration_slots = COMP971_CONFIG_ROUND_DURATION_SLOTS;
     m_session.ranging_round_usage = FIRA_RANGING_ROUND_USAGE_DSTWR_NON_DEFERRED;
     m_session.multi_node_mode = FIRA_MULTI_NODE_MODE_ONE_TO_MANY;
     m_session.round_hopping = FIRA_DEFAULT_ROUND_HOPPING;
     m_session.schedule_mode = FIRA_SCHEDULE_MODE_TIME_SCHEDULED;
-    m_session.preamble_code_index = FIRA_DEFAULT_PREAMBLE_CODE_INDEX;
+    m_session.preamble_code_index = COMP971_CONFIG_PREAMBLE_CODE_INDEX;
     m_session.preamble_duration = FIRA_PREAMBLE_DURATION_64;
     m_session.number_of_sts_segments = FIRA_STS_SEGMENTS_1;
     m_session.sts_length = FIRA_STS_LENGTH_64;
     m_session.max_rr_retry = 0U;
     m_session.phr_data_rate = FIRA_PRF_MODE_BPRF;
-    m_session.channel_number = FIRA_DEFAULT_CHANNEL_NUMBER;
+    m_session.channel_number = COMP971_CONFIG_CHANNEL_NUMBER;
     m_session.result_report_config =
         fira_helper_bool_to_result_report_config(true, false, false, false);
     m_session.ranging_round_control =
@@ -716,6 +723,16 @@ void comp971_uwb_two_node_publish_pending_event(void)
 {
 #if COMP971_UWB_ROLE != COMP971_UWB_DISABLED
 
+    const uint32_t pending_req = m_soft_restart_req_seq;
+    if (pending_req != m_soft_restart_handled_seq)
+    {
+        m_soft_restart_handled_seq = pending_req;
+        if (m_prepared)
+        {
+            (void)comp971_uwb_stage2_mac_restart();
+        }
+    }
+
     if (m_failure_pending)
     {
         m_failure_pending = !comp971_ble_pilot_publish_uwb_diagnostic(
@@ -933,6 +950,16 @@ void comp971_uwb_two_node_publish_pending_event(void)
         }
     }
 #endif
+}
+
+void comp971_uwb_request_soft_restart(void)
+{
+    m_soft_restart_req_seq++;
+}
+
+uint32_t comp971_uwb_get_cb_sequence(void)
+{
+    return g_fira_cb_sequence;
 }
 
 uint32_t comp971_uwb_get_last_cb_tick(void)

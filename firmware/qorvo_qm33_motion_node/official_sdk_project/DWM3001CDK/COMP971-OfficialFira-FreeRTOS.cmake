@@ -69,7 +69,7 @@ set(CMAKE_ASM_FLAGS
 )
 
 set(CMAKE_EXE_LINKER_FLAGS
-    "${CMAKE_EXE_LINKER_FLAGS} -Wl,--wrap=dwt_isr -u _printf_float -Wl,--gc-sections,-T${CMAKE_SOURCE_DIR}/${MY_LD_FILE},-Map=${PROJECT_NAME}.map -Wl,--print-memory-usage"
+    "${CMAKE_EXE_LINKER_FLAGS} -Wl,--wrap=dwt_isr -Wl,--wrap=interface_tx_frame -Wl,--wrap=interface_rx_enable -u _printf_float -Wl,--gc-sections,-T${CMAKE_SOURCE_DIR}/${MY_LD_FILE},-Map=${PROJECT_NAME}.map -Wl,--print-memory-usage"
 )
 
 # Flags for stack
@@ -173,16 +173,21 @@ if(USE_FIRA)
 endif()
 
 add_library(comp971_official_fira STATIC
+  ${PROJECT_COMMON}/src/comp971_dw3000_diag_shim.c
+  ${PROJECT_COMMON}/src/comp971_supervisor_policy.c
   ${PROJECT_COMMON}/src/comp971_uwb_official_fira.c
   ${PROJECT_COMMON}/src/comp971_uwb_recovery.c
 )
 target_include_directories(comp971_official_fira PUBLIC
   ${PROJECT_COMMON}/include
   ${PROJECT_COMMON}/../../include
+  ${PROJECT_BASE}/${LIBS_PATH}/dwt_uwb_driver
 )
 set_source_files_properties(
   ${PROJECT_COMMON}/src/main.c
   ${PROJECT_COMMON}/src/hooks.c
+  ${PROJECT_COMMON}/src/comp971_dw3000_diag_shim.c
+  ${PROJECT_COMMON}/src/comp971_supervisor_policy.c
   ${PROJECT_COMMON}/src/comp971_uwb_official_fira.c
   ${PROJECT_COMMON}/src/comp971_uwb_recovery.c
   ${PROJECT_COMMON}/src/comp971_node_identity.c

@@ -14,6 +14,7 @@
 #include "comp971_ble_pilot.h"
 #include "comp971_icm20948.h"
 #include "comp971_node_identity.h"
+#include "comp971_supervisor_policy.h"
 #include "comp971_telemetry_protocol.h"
 #include "comp971_uwb_two_node.h"
 
@@ -21,6 +22,22 @@
 #define COMP971_IMU_BATCH_SAMPLES 6U
 #define COMP971_UWB_TASK_STACK_WORDS 1536U /* Expanded from 4 KiB to 6 KiB for safety margin. */
 #define COMP971_UWB_START_DELAY_MS 50U
+
+/* Application task priorities (below Qorvo internal UWB-MAC qthreads at 5-6;
+ * SoftDevice BLE task runs at priority 2). */
+#define COMP971_SUPERVISOR_TASK_PRIORITY 4U
+#define COMP971_UWB_TASK_PRIORITY        3U
+#define COMP971_IMU_TASK_PRIORITY        2U
+#define COMP971_STATUS_TASK_PRIORITY     1U
+
+_Static_assert(COMP971_SUPERVISOR_TASK_PRIORITY < configMAX_PRIORITIES,
+               "COMP971_SUPERVISOR_TASK_PRIORITY must be < configMAX_PRIORITIES");
+_Static_assert(COMP971_SUPERVISOR_TASK_PRIORITY > COMP971_UWB_TASK_PRIORITY,
+               "supervisor_task must outrank uwb_task");
+_Static_assert(COMP971_UWB_TASK_PRIORITY > COMP971_IMU_TASK_PRIORITY,
+               "uwb_task must outrank imu_task");
+_Static_assert(COMP971_IMU_TASK_PRIORITY > COMP971_STATUS_TASK_PRIORITY,
+               "imu_task must outrank status_task");
 
 volatile TaskHandle_t g_comp971_status_task_handle = NULL;
 volatile TaskHandle_t g_comp971_imu_task_handle = NULL;
@@ -227,9 +244,8 @@ static void supervisor_task(void *argument)
         }
     }
 
-    TickType_t stall_start_tick = 0;
-    uint32_t window_start_block = 0;
-    TickType_t window_start_tick = 0;
+    struct comp971_supervisor_policy_ctx sup_policy;
+    comp971_supervisor_policy_init(&sup_policy);
 
     for (;;)
     {
@@ -260,98 +276,53 @@ static void supervisor_task(void *argument)
         {
             TickType_t now_tick = xTaskGetTickCount();
             uint32_t last_cb_tick = comp971_uwb_get_last_cb_tick();
+            uint32_t now_ms = (uint32_t)(((uint64_t)now_tick * 33000ULL) / 32768ULL);
+            uint32_t last_cb_ms = (uint32_t)(((uint64_t)last_cb_tick * 33000ULL) / 32768ULL);
             uint32_t cur_block = g_fira_last_block_index;
+            uint32_t cb_seq = comp971_uwb_get_cb_sequence();
+            uint32_t last_reset_ms = g_comp971_retained.last_reset_tick_ms;
+            uint8_t loop_count = g_comp971_retained.reset_loop_count;
+            uint32_t stall_ms = 0U;
+            uint16_t trig_flags = 0U;
 
-            if (last_cb_tick != 0U)
+            enum comp971_sup_action action = comp971_supervisor_policy_step(
+                &sup_policy, (last_cb_tick != 0U), now_ms, last_cb_ms,
+                cb_seq, cur_block, &last_reset_ms, &loop_count,
+                &stall_ms, &trig_flags);
+
+            switch (action)
             {
-                uint32_t cb_delta_ticks = (uint32_t)(now_tick - last_cb_tick);
-                uint32_t cb_delta_ms = (uint32_t)(((uint64_t)cb_delta_ticks * 33000ULL) / 32768ULL);
-
-                if (window_start_tick == 0)
-                {
-                    window_start_tick = now_tick;
-                    window_start_block = cur_block;
-                }
-
-                uint32_t win_delta_ticks = (uint32_t)(now_tick - window_start_tick);
-                uint32_t win_delta_ms = (uint32_t)(((uint64_t)win_delta_ticks * 33000ULL) / 32768ULL);
-
-                bool block_progress_stalled = false;
-                if (win_delta_ms >= 2000U)
-                {
-                    /* Over 2000 ms window, block index must advance by >= 3 blocks in steady state */
-                    if ((cur_block >= 10U) && ((cur_block - window_start_block) < 3U))
-                    {
-                        block_progress_stalled = true;
-                    }
-                    else
-                    {
-                        window_start_tick = now_tick;
-                        window_start_block = cur_block;
-                    }
-                }
-
-                bool is_stalled = (cb_delta_ms >= 2000U) || block_progress_stalled;
-
-                if (is_stalled)
-                {
-                    if (stall_start_tick == 0)
-                    {
-                        stall_start_tick = now_tick;
-                    }
-
-                    uint32_t stall_ticks = (uint32_t)(now_tick - stall_start_tick);
-                    uint32_t stall_ms = (uint32_t)(((uint64_t)stall_ticks * 33000ULL) / 32768ULL);
-
-                    /* Skip soft recovery stages and trigger clean reset after ~2.0 seconds */
-                    if (stall_ms >= 2000U)
-                    {
-                        g_fira_stage3_recovery_count++;
-
-                        /* Record snapshot with retained DW3000 register state and trigger flags */
-                        uint16_t trig_flags = 0U;
-                        if (cb_delta_ms >= 2000U) trig_flags |= 0x01U; /* Bit 0: callback age stall */
-                        if (block_progress_stalled) trig_flags |= 0x02U; /* Bit 1: block progress stall */
-                        comp971_uwb_record_stall_snapshot(COMP971_ESCALATION_STAGE3_WDT, stall_ms, trig_flags);
-
-                        /* Reset loop guard: check resets in the last 60 seconds */
-                        uint32_t now_uptime_ms = (uint32_t)(((uint64_t)now_tick * 33000ULL) / 32768ULL);
-                        if ((g_comp971_retained.last_reset_tick_ms != 0U) &&
-                            ((now_uptime_ms - g_comp971_retained.last_reset_tick_ms) < 60000U))
-                        {
-                            g_comp971_retained.reset_loop_count++;
-                        }
-                        else
-                        {
-                            g_comp971_retained.reset_loop_count = 1U;
-                        }
-                        g_comp971_retained.last_reset_tick_ms = now_uptime_ms;
-                        g_comp971_retained.crc32 = comp971_calc_crc32((const uint8_t *)&g_comp971_retained, offsetof(struct comp971_retained_block, crc32));
-
-                        if (g_comp971_retained.reset_loop_count > 3U)
-                        {
-                            /* Guard tripped: stay up, feed watchdog, and publish failure telemetry */
-                            Watchdog.refresh();
-                        }
-                        else
-                        {
-                            NVIC_SystemReset();
-                        }
-                    }
-                    else
-                    {
-                        Watchdog.refresh();
-                    }
-                }
-                else
-                {
-                    stall_start_tick = 0;
+                case COMP971_SUP_ACTION_REQUEST_SOFT_RESTART:
+                    /* Delegate soft MAC restart to uwb_task (sole owner of MAC/FiRa ctx) */
+                    comp971_uwb_request_soft_restart();
                     Watchdog.refresh();
-                }
-            }
-            else
-            {
-                Watchdog.refresh();
+                    break;
+
+                case COMP971_SUP_ACTION_HARD_RESET:
+                    g_fira_stage3_recovery_count++;
+                    comp971_uwb_record_stall_snapshot(COMP971_ESCALATION_STAGE3_WDT, stall_ms, trig_flags);
+                    g_comp971_retained.last_reset_tick_ms = last_reset_ms;
+                    g_comp971_retained.reset_loop_count = loop_count;
+                    g_comp971_retained.crc32 = comp971_calc_crc32(
+                        (const uint8_t *)&g_comp971_retained,
+                        offsetof(struct comp971_retained_block, crc32));
+                    NVIC_SystemReset();
+                    break;
+
+                case COMP971_SUP_ACTION_LOOP_GUARD_HOLD:
+                    comp971_uwb_record_stall_snapshot(COMP971_ESCALATION_STAGE3_WDT, stall_ms, trig_flags);
+                    g_comp971_retained.last_reset_tick_ms = last_reset_ms;
+                    g_comp971_retained.reset_loop_count = loop_count;
+                    g_comp971_retained.crc32 = comp971_calc_crc32(
+                        (const uint8_t *)&g_comp971_retained,
+                        offsetof(struct comp971_retained_block, crc32));
+                    Watchdog.refresh();
+                    break;
+
+                case COMP971_SUP_ACTION_FEED_WDT:
+                default:
+                    Watchdog.refresh();
+                    break;
             }
         }
         else
@@ -436,7 +407,7 @@ static void uwb_task(void *argument)
 
     for (;;)
     {
-        vTaskDelay(pdMS_TO_TICKS(100U));
+        vTaskDelay(pdMS_TO_TICKS(25U));
         comp971_uwb_two_node_publish_pending_event();
     }
 }
@@ -632,21 +603,21 @@ int main(void)
     /* Step 2.6: Full system integration — 1 Hz status, 1 Hz round-robin health telemetry, IMU batches @ 60 Hz, and UWB range telemetry published over BLE. */
     comp971_ble_pilot_init_ext((uint8_t)g_comp971_node_index, g_comp971_device_name, true);
     comp971_ble_pilot_set_allow_notifications(true, true, true, true);
-    if (xTaskCreate(status_task, "comp971stat", 256U, NULL, 2U, (TaskHandle_t *)&g_comp971_status_task_handle) != pdPASS)
+    if (xTaskCreate(status_task, "comp971stat", 256U, NULL, COMP971_STATUS_TASK_PRIORITY, (TaskHandle_t *)&g_comp971_status_task_handle) != pdPASS)
     {
         error_handler(1, _ERR_Malloc_Failed);
     }
-    if (xTaskCreate(imu_task, "comp971imu", 384U, NULL, 2U, (TaskHandle_t *)&g_comp971_imu_task_handle) != pdPASS)
+    if (xTaskCreate(imu_task, "comp971imu", 384U, NULL, COMP971_IMU_TASK_PRIORITY, (TaskHandle_t *)&g_comp971_imu_task_handle) != pdPASS)
     {
         error_handler(1, _ERR_Malloc_Failed);
     }
     if (xTaskCreate(uwb_task, "comp971uwb", COMP971_UWB_TASK_STACK_WORDS,
-                    NULL, 2U, (TaskHandle_t *)&g_comp971_uwb_task_handle) != pdPASS)
+                    NULL, COMP971_UWB_TASK_PRIORITY, (TaskHandle_t *)&g_comp971_uwb_task_handle) != pdPASS)
     {
         error_handler(1, _ERR_Malloc_Failed);
     }
     if (xTaskCreate(supervisor_task, "comp971sup", 256U,
-                    NULL, 3U, (TaskHandle_t *)&g_comp971_supervisor_task_handle) != pdPASS)
+                    NULL, COMP971_SUPERVISOR_TASK_PRIORITY, (TaskHandle_t *)&g_comp971_supervisor_task_handle) != pdPASS)
     {
         error_handler(1, _ERR_Malloc_Failed);
     }
